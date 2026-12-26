@@ -34,7 +34,7 @@ const TOOLS = [
     name: "match_company",
     title: "Rank opportunities for a company",
     description:
-      "Rank open tenders and grants for a company from a short description of what it sells. Ranking uses meaning plus the past year of award history, and each result says how many bidders similar contracts usually drew.",
+      "Rank open tenders and grants for a company from a short description of what it sells. Ranking is by meaning, with small adjustments from past awards. Where enough history exists, a result says how many bidders similar contracts usually drew.",
     inputSchema: {
       type: "object",
       properties: { description: { type: "string", description: "Two or three sentences on what the company provides and to whom." }, ...filters },

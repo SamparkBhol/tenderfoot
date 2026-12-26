@@ -46,12 +46,17 @@ export function Method() {
       </table>
       <p>Award history comes from the same sources. {data ? `${data.awards.toLocaleString("en")} past awards are on file.` : ""}</p>
 
+      <p>
+        Contains public sector information licensed under the <a href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/">Open Government Licence v3.0</a>. EU notices are from Tenders Electronic Daily, © European Union.
+      </p>
+      <p>Award history is still being loaded. Until it is complete, many notices say there is not enough history.</p>
+
       <h2>How matching works</h2>
       <p>
         A multilingual language model turns each notice, and each company description, into 256 numbers that capture its meaning. A Polish notice and an English company description can then be compared directly, and the closest notices come first.
       </p>
       <p>
-        The closest notices are then put in order using what happened to similar contracts in the past year: which kinds of contract went to firms doing similar work, how many bids came in, and how often small firms won.
+        Meaning does nearly all of the ranking. Past awards make small adjustments and supply the facts shown beside each notice, such as how many bids similar contracts drew. In a first test on United Kingdom awards those adjustments did not make the ranking measurably better, so read them as background.
       </p>
 
       <h2>What the trail markers mean</h2>

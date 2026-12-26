@@ -8,3 +8,4 @@ __pycache__
 *.log
 worker-configuration.d.ts
 web/dist
+pipeline/.cache

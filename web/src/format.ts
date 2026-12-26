@@ -74,7 +74,7 @@ export const GRADES: Record<Grade, string> = {
 };
 
 export function reasonText(r: Reason, kind: Item["kind"]): string {
-  if (r.code === "won") return `Firms with work like yours won ${r.n} similar contracts`;
+  if (r.code === "won") return `${r.n} past contracts close to your work were in this category`;
   if (r.code === "bids") return `Usually ${r.n} ${r.n === 1 ? "bidder" : "bidders"}`;
   if (r.code === "sme") return `Small firms won ${r.n}% of similar ones`;
   if (r.code === "flag") return kind === "grant" ? "Small businesses can apply" : "Marked suitable for small firms";
