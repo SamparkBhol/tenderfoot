@@ -1,7 +1,7 @@
 import { today } from "./lib/util";
 import type { Store } from "./store";
 
-export const LIMITS = { rows: 60000, neurons: 8500, ingest: 7000, translate: 2000, briefs: 1500, profiles: 600 };
+export const LIMITS = { rows: 60000, neurons: 8500, ingest: 7000, translate: 2500, briefs: 2000, profiles: 600 };
 export type Spend = "ingest" | "translate" | "briefs" | "profiles" | "queries";
 
 interface Usage {

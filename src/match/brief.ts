@@ -1,4 +1,4 @@
-import { chat, parseJson } from "../ai/llm";
+import { STRONG_MODEL, chat, parseJson } from "../ai/llm";
 import { clip } from "../lib/util";
 import type { Notice } from "../model";
 
@@ -22,7 +22,7 @@ export async function writeBrief(ai: Ai, n: Notice): Promise<{ brief: Brief | nu
     n.procedure ? `Procedure: ${n.procedure}` : "",
     `Description: ${n.summary}`
   ].filter(Boolean);
-  const reply = await chat(ai, SYSTEM, facts.join("\n"), 320);
+  const reply = await chat(ai, SYSTEM, facts.join("\n"), 700, STRONG_MODEL);
   const raw = parseJson<Partial<Brief>>(reply.text);
   if (!raw || typeof raw.what !== "string" || !raw.what.trim()) return { brief: null, neurons: reply.neurons };
   return {
@@ -39,9 +39,14 @@ export async function writeBrief(ai: Ai, n: Notice): Promise<{ brief: Brief | nu
 const TRANSLATE =
   "You translate public procurement notice titles into plain English. Keep names, numbers and codes as they are. Reply with a JSON array of strings only, one per numbered input line, in the same order.";
 
-export async function translateTitles(ai: Ai, titles: string[]): Promise<{ out: (string | null)[]; neurons: number }> {
+export async function translateTitles(
+  ai: Ai,
+  titles: string[],
+  model = STRONG_MODEL,
+  extra?: Record<string, unknown>
+): Promise<{ out: (string | null)[]; neurons: number; raw?: string }> {
   const user = titles.map((t, i) => `${i + 1}. ${clip(t, 220)}`).join("\n");
-  const reply = await chat(ai, TRANSLATE, user, 60 + titles.length * 70);
+  const reply = await chat(ai, TRANSLATE, user, 300 + titles.length * 90, model, extra);
   const start = reply.text.indexOf("[");
   const end = reply.text.lastIndexOf("]");
   let parsed: unknown = null;
@@ -51,6 +56,7 @@ export async function translateTitles(ai: Ai, titles: string[]): Promise<{ out: 
   const ok = Array.isArray(parsed) && parsed.length === titles.length;
   return {
     out: titles.map((_, i) => (ok && typeof (parsed as unknown[])[i] === "string" ? clip((parsed as string[])[i], 300) : null)),
-    neurons: reply.neurons
+    neurons: reply.neurons,
+    raw: ok ? undefined : reply.text.slice(0, 300)
   };
 }

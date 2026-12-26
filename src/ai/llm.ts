@@ -1,19 +1,29 @@
 export const SMALL_MODEL = "@cf/ibm-granite/granite-4.0-h-micro";
-const RATE: Record<string, [number, number]> = { [SMALL_MODEL]: [1542, 10158] };
+export const STRONG_MODEL = "@cf/openai/gpt-oss-20b";
+const RATE: Record<string, [number, number]> = { [SMALL_MODEL]: [1542, 10158], [STRONG_MODEL]: [18182, 27273] };
+const OPTIONS: Record<string, Record<string, unknown>> = { [STRONG_MODEL]: { reasoning_effort: "low" } };
 
 export interface Reply {
   text: string;
   neurons: number;
 }
 
-export async function chat(ai: Ai, system: string, user: string, maxTokens: number, model = SMALL_MODEL): Promise<Reply> {
+export async function chat(
+  ai: Ai,
+  system: string,
+  user: string,
+  maxTokens: number,
+  model = SMALL_MODEL,
+  extra: Record<string, unknown> = OPTIONS[model] ?? {}
+): Promise<Reply> {
   const res = (await ai.run(model as never, {
     messages: [
       { role: "system", content: system },
       { role: "user", content: user }
     ],
     max_tokens: maxTokens,
-    temperature: 0.1
+    temperature: 0.1,
+    ...extra
   } as never)) as {
     response?: string;
     choices?: { message?: { content?: string } }[];

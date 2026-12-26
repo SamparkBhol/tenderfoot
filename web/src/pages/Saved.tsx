@@ -1,6 +1,6 @@
 import { Link } from "wouter";
 import { api } from "../api";
-import { useLoad, useTitle } from "../hooks";
+import { useEnglishTitles, useLoad, useTitle } from "../hooks";
 import { BoardList } from "../parts/Board";
 import { Problem, Waiting } from "../parts/Shell";
 import type { Item } from "../types";
@@ -9,6 +9,7 @@ export function Saved({ id }: { id: string }) {
   useTitle("Saved");
   const page = useLoad(() => api.saved(id), [id]);
 
+  useEnglishTitles(page);
   async function remove(item: Item) {
     if (!page.data) return;
     page.set({ ...page.data, items: page.data.items.filter((i) => i.id !== item.id) });

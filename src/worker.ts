@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import type { Fail, ProfileInput, ProfilePatch } from "./catalog";
 import { atom } from "./feeds/atom";
 import { calendar } from "./feeds/ics";
+import { mcp } from "./mcp";
 import type { Env } from "./model";
 import { parseSearch } from "./query";
 
@@ -29,6 +30,16 @@ function reply(c: Ctx, value: unknown) {
   if (isFail(value)) return c.json({ error: value.error }, value.status as 400);
   return c.json(value);
 }
+
+app.use("/api/*", async (c, next) => {
+  if (!(await catalog(c.env).gate(`a:${ip(c)}`, 180, 60000))) return c.json({ error: "Too many requests. Slow down a little." }, 429);
+  await next();
+});
+
+app.all("/mcp", async (c) => {
+  if (!(await catalog(c.env).gate(`m:${ip(c)}`, 60, 60000))) return c.json({ error: "Too many requests." }, 429);
+  return mcp(c.req.raw, catalog(c.env));
+});
 
 app.get("/api/search", async (c) => c.json(await catalog(c.env).search(parseSearch(c.req.query()))));
 
@@ -64,6 +75,12 @@ app.put("/api/profiles/:id/saved/:notice", async (c) =>
 app.delete("/api/profiles/:id/saved/:notice", async (c) =>
   (await catalog(c.env).save(c.req.param("id"), Number(c.req.param("notice")), false)) ? c.json({ saved: false }) : missing(c)
 );
+
+app.post("/api/titles", async (c) => {
+  const input = await body<{ ids?: number[] }>(c);
+  if (!input || !Array.isArray(input.ids)) return c.json({ error: "Send JSON with an ids list." }, 400);
+  return c.json({ titles: await catalog(c.env).titles(input.ids.slice(0, 30).map(Number), ip(c)) });
+});
 
 app.get("/api/notices/:id", async (c) => reply(c, await catalog(c.env).notice(Number(c.req.param("id")))));
 
@@ -103,7 +120,7 @@ app.get("/admin/segment/:kind/:seg", async (c) => {
   return data ? c.body(data as unknown as ArrayBuffer, 200, { "content-type": "application/octet-stream" }) : missing(c);
 });
 
-app.post("/admin/:cmd", async (c) => c.json(await catalog(c.env).control(c.req.param("cmd"))));
+app.post("/admin/:cmd", async (c) => c.json(await catalog(c.env).control(c.req.param("cmd"), (await body(c)) ?? undefined)));
 
 app.notFound((c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : missing(c)));
 

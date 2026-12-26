@@ -84,3 +84,12 @@ export function reasonText(r: Reason, kind: Item["kind"]): string {
 export function place(item: Pick<Item, "city" | "country">): string {
   return [item.city, country(item.country)].filter(Boolean).join(", ");
 }
+
+export function calm(title: string): string {
+  const letters = title.replace(/[^\p{L}]/gu, "");
+  if (letters.length < 16 || letters.replace(/[^\p{Lu}]/gu, "").length / letters.length < 0.75) return title;
+  const lower = title.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+export const heading = (item: Pick<Item, "title" | "titleEn">): string => calm(item.titleEn ?? item.title);

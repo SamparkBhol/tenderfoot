@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { embed, queryText } from "./ai/embed";
 import { Budget } from "./budget";
 import { AwardIndex } from "./index/awards";
-import { LiveIndex, type Hit } from "./index/live";
+import { FLAG_TITLED, LiveIndex, type Hit } from "./index/live";
 import { toCode } from "./index/quant";
 import { FALLBACK, fetchRates, type Rates } from "./ingest/fx";
 import {
@@ -21,7 +21,7 @@ import { readSite, safeUrl } from "./match/site";
 import { KINDS, SOURCES, type Env, type Notice } from "./model";
 import { buildFilter, type SearchInput } from "./query";
 import { SEG_AWARD, SEG_LIVE, Store } from "./store";
-import { restatChunk, translateChunk } from "./tasks";
+import { restatChunk } from "./tasks";
 
 interface Jobs {
   live: WindowJob;
@@ -86,7 +86,7 @@ export class Catalog extends DurableObject<Env> {
   private jobs!: Jobs;
   private weights: Weights = DEFAULT_WEIGHTS;
   private busy = false;
-  private titles = { pos: 0 };
+  private translating = new Set<number>();
   private queries = new Map<string, Float32Array>();
   private awardInfo = new Map<string, AwardInfo>();
   private limiter = new Limiter();
@@ -113,7 +113,6 @@ export class Catalog extends DurableObject<Env> {
         grants: saved.grants ?? newGrants(),
         fx: saved.fx ?? 0
       };
-      this.titles.pos = this.live.n;
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + 2000);
     });
   }
@@ -192,7 +191,6 @@ export class Catalog extends DurableObject<Env> {
       const d = this.deps();
       seed(this.jobs.live, 2, 0);
       seed(this.jobs.awards, 0, 1);
-      const before = this.live.n;
       const runs = this.ingest(d);
       if (runs.length) delay = (await Promise.all(runs)).some(Boolean) ? 3500 : 45000;
       else if (this.restatDue()) {
@@ -202,9 +200,7 @@ export class Catalog extends DurableObject<Env> {
           this.jobs.restatAt = this.awards.n;
         }
         delay = 300;
-      } else if (await translateChunk(d, this.titles).catch(() => false)) delay = 1200;
-      else delay = this.idle();
-      if (this.live.n !== before) this.titles.pos = this.live.n;
+      } else delay = this.idle();
       d.persist();
     } finally {
       this.busy = false;
@@ -352,6 +348,65 @@ export class Catalog extends DurableObject<Env> {
     return { profile: row.profile, total: this.live.count(filter), items };
   }
 
+  async matchText(text: string, input: SearchInput): Promise<{ total: number; items: Item[] }> {
+    const filter = buildFilter(input);
+    const query = await this.queryVector(text);
+    const ranked = rank(this.live, this.awards, query, this.live.search(query, filter, 160), this.weights).slice(0, input.limit ?? 20);
+    const items = this.items(ranked);
+    items.forEach((it, i) => {
+      it.score = Math.round(ranked[i].score * 1000) / 1000;
+      it.reasons = ranked[i].reasons;
+    });
+    return { total: this.live.count(filter), items };
+  }
+
+  async titles(ids: number[], ip: string): Promise<Record<number, string>> {
+    const out: Record<number, string> = {};
+    const l = this.live;
+    const known = ids.filter((id) => Number.isInteger(id) && l.byId.has(id)).slice(0, 30);
+    const bodies = this.store.notices(known);
+    const todo: number[] = [];
+    for (const id of known) {
+      const body = bodies.get(id);
+      const pos = l.byId.get(id)!;
+      if (!body) continue;
+      if (body.titleEn) out[id] = body.titleEn;
+      else if (body.lang !== "eng" && !(l.flags[pos] & FLAG_TITLED) && !this.translating.has(id)) todo.push(id);
+    }
+    if (!todo.length || !this.budget.allows("translate") || !this.limiter.allow(`t:${ip}`, 40, 3600000)) return out;
+    todo.forEach((id) => this.translating.add(id));
+    try {
+      const res = await translateTitles(this.env.AI, todo.map((id) => bodies.get(id)!.title));
+      this.budget.spend("translate", res.neurons);
+      todo.forEach((id, i) => {
+        const text = res.out[i];
+        const pos = l.byId.get(id);
+        if (pos === undefined || !text) return;
+        const body = bodies.get(id)!;
+        if (text.toLowerCase() !== body.title.toLowerCase()) {
+          this.store.putNotice(id, { ...body, titleEn: text });
+          out[id] = text;
+        }
+        l.flags[pos] |= FLAG_TITLED;
+        l.touch(pos);
+      });
+      for (const seg of l.dirty) {
+        const data = l.pack(seg);
+        this.store.putSegment(SEG_LIVE, seg, data.length, data);
+      }
+      l.dirty.clear();
+      this.budget.save();
+    } catch {
+    } finally {
+      todo.forEach((id) => this.translating.delete(id));
+    }
+    return out;
+  }
+
+  async gate(key: string, max: number, windowMs: number): Promise<boolean> {
+    return this.limiter.allow(key, max, windowMs);
+  }
+
   async notice(id: number): Promise<{ item: Item; brief: Brief | null } | null> {
     const pos = this.live.byId.get(id);
     if (pos === undefined) return null;
@@ -449,7 +504,7 @@ export class Catalog extends DurableObject<Env> {
     for (let p = 0; p < l.n; p++) {
       if (!l.alive(p, day)) continue;
       open++;
-      if (l.flags[p] & 4) titled++;
+      if (l.flags[p] & FLAG_TITLED) titled++;
       bySource[SOURCES[l.source[p]]] = (bySource[SOURCES[l.source[p]]] ?? 0) + 1;
       byKind[KINDS[l.kind[p]]] = (byKind[KINDS[l.kind[p]]] ?? 0) + 1;
     }
@@ -490,18 +545,14 @@ export class Catalog extends DurableObject<Env> {
     };
   }
 
-  async control(cmd: string): Promise<unknown> {
+  async control(cmd: string, arg?: { model?: string; titles?: string[]; extra?: Record<string, unknown> }): Promise<unknown> {
     if (cmd === "pause" || cmd === "resume") this.jobs.paused = cmd === "pause";
     else if (cmd === "rescan") this.jobs.live = { ...newWindow(dayOf("2021-01-01"), today()), added: this.jobs.live.added };
     else if (cmd === "restat") this.jobs.restat = 0;
     else if (cmd === "titles") {
-      const day = today();
-      const picked: number[] = [];
-      for (let p = this.live.n - 1; p >= 0 && picked.length < 14; p -= 37) if (this.live.alive(p, day)) picked.push(this.live.id[p]);
-      const bodies = [...this.store.notices(picked).values()].filter((b) => b.lang !== "eng");
-      const res = await translateTitles(this.env.AI, bodies.map((b) => b.title));
+      const res = await translateTitles(this.env.AI, arg?.titles ?? [], arg?.model, arg?.extra);
       this.budget.spend("translate", res.neurons);
-      return { neurons: res.neurons, pairs: bodies.map((b, i) => [b.lang, b.title, res.out[i]]) };
+      return { neurons: res.neurons, out: res.out, raw: res.raw };
     } else if (cmd !== "kick") return { error: "unknown command" };
     this.store.set("jobs", this.jobs);
     if (cmd !== "pause") await this.ctx.storage.setAlarm(Date.now() + 500);

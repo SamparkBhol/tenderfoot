@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ApiError } from "./api";
+import { ApiError, api } from "./api";
+import type { Item } from "./types";
 
 export interface Loaded<T> {
   data: T | null;
@@ -33,4 +34,23 @@ export function useTitle(title: string) {
   useEffect(() => {
     document.title = title ? `${title} | Tenderfoot` : "Tenderfoot";
   }, [title]);
+}
+
+export function useEnglishTitles<T extends { items: Item[] }>(page: Loaded<T>) {
+  const wanted = (page.data?.items ?? []).filter((i) => !i.titleEn && i.lang !== "eng").map((i) => i.id);
+  const key = wanted.join(",");
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    api
+      .titles(wanted)
+      .then(({ titles }) => {
+        if (!live || !page.data || !Object.keys(titles).length) return;
+        page.set({ ...page.data, items: page.data.items.map((i) => (titles[i.id] ? { ...i, titleEn: titles[i.id] } : i)) });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [key]);
 }

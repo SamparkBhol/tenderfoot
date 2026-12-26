@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { api } from "../api";
 import { apiQuery, readFilters, writeFilters } from "../filters";
-import { useLoad, useTitle } from "../hooks";
+import { useEnglishTitles, useLoad, useTitle } from "../hooks";
 import { BoardList } from "../parts/Board";
 import { FilterBar } from "../parts/FilterBar";
 import { Problem, Waiting } from "../parts/Shell";
@@ -53,6 +53,7 @@ export function Matches({ id }: { id: string }) {
   const filters = readFilters(search);
   const [limit, setLimit] = useState(20);
   const page = useLoad(() => api.matches(id, apiQuery(filters, { limit: String(limit) })), [id, search, limit]);
+  useEnglishTitles(page);
   const profile = page.data?.profile;
   useTitle(profile?.name ?? "Matches");
   if (profile) remember(profile.id, profile.name);

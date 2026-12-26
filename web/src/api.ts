@@ -35,6 +35,7 @@ export const api = {
   saved: (id: string) => call<Listing>(`/api/profiles/${id}/saved`),
   save: (id: string, notice: number, on: boolean) =>
     call<{ saved: boolean }>(`/api/profiles/${id}/saved/${notice}`, { method: on ? "PUT" : "DELETE" }),
+  titles: (ids: number[]) => call<{ titles: Record<string, string> }>("/api/titles", json("POST", { ids })),
   notice: (id: number) => call<{ item: Item; brief: Brief | null }>(`/api/notices/${id}`),
   brief: (id: number) => call<{ brief: Brief }>(`/api/notices/${id}/brief`, { method: "POST" }),
   similar: (id: number) => call<{ awards: AwardItem[] }>(`/api/notices/${id}/similar`)

@@ -57,6 +57,8 @@ const plain = (html: unknown): string =>
     .replace(/&amp;/g, "&")
     .replace(/&#39;|&rsquo;/g, "'")
     .replace(/&quot;|&ldquo;|&rdquo;/g, '"')
+    .replace(/&ndash;|&mdash;/g, "-")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&[a-z]+;/g, " ");
 
 const names = (v: unknown): string[] => (Array.isArray(v) ? (v as Described[]).map((x) => x.description ?? "").filter(Boolean) : []);
@@ -75,7 +77,7 @@ export async function grantNotice(hit: GrantHit, rates: Rates): Promise<Notice |
     key: `grants:${hit.id}`,
     source: "grants",
     kind: "grant",
-    title: clip(title, 300),
+    title: clip(plain(title), 300),
     label: names(s.fundingActivityCategories).join(", ") || undefined,
     lang: "eng",
     summary: clip([text, eligible.length ? `Who can apply: ${eligible.join("; ")}.` : ""].filter(Boolean).join(" "), 1500),

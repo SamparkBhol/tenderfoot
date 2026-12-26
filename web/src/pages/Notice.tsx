@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { SOURCES, countdown, day, euros, grade, original, place } from "../format";
+import { SOURCES, countdown, day, euros, grade, heading, original, place } from "../format";
 import { useLoad, useTitle } from "../hooks";
 import { Awards } from "../parts/Awards";
 import { Blaze } from "../parts/Blaze";
@@ -79,7 +79,18 @@ function Keep({ notice }: { notice: number }) {
 export function Notice({ id }: { id: number }) {
   const page = useLoad(() => api.notice(id), [id]);
   const item = page.data?.item;
-  useTitle(item ? item.titleEn ?? item.title : "Notice");
+  const needsTitle = item && !item.titleEn && item.lang !== "eng" ? item.id : 0;
+  useEffect(() => {
+    if (!needsTitle) return;
+    api
+      .titles([needsTitle])
+      .then(({ titles }) => {
+        const t = titles[needsTitle];
+        if (t && page.data) page.set({ ...page.data, item: { ...page.data.item, titleEn: t } });
+      })
+      .catch(() => {});
+  }, [needsTitle]);
+  useTitle(item ? heading(item) : "Notice");
   if (page.loading && !page.data) return <section className="page"><Waiting what="Opening the notice" /></section>;
   if (!item) return <section className="page"><h1>Notice not found</h1><Problem message={page.error ?? "It may have closed and been removed."} /></section>;
   const time = countdown(item.deadline);
@@ -96,7 +107,7 @@ export function Notice({ id }: { id: number }) {
   return (
     <article className="page notice">
       <header>
-        <h1>{item.titleEn ?? item.title}</h1>
+        <h1>{heading(item)}</h1>
         {item.titleEn ? <p className="original">Original title: {item.title}</p> : null}
         <p className="standing">
           <Blaze grade={grade(item)} label />

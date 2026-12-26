@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useLocation, useSearch } from "wouter";
 import { api } from "../api";
 import { apiQuery, readFilters, writeFilters } from "../filters";
-import { useLoad, useTitle } from "../hooks";
+import { useEnglishTitles, useLoad, useTitle } from "../hooks";
 import { BoardList } from "../parts/Board";
 import { FilterBar } from "../parts/FilterBar";
 import { Problem, Waiting } from "../parts/Shell";
@@ -17,6 +17,7 @@ export function Search() {
   const extra: Record<string, string> = q ? { q } : {};
   const page = useLoad(() => api.search(apiQuery(filters, { ...extra, limit: "30" })), [search]);
 
+  useEnglishTitles(page);
   function submit(e: FormEvent) {
     e.preventDefault();
     go(`/search?${writeFilters(filters, draft.trim() ? { q: draft.trim() } : {})}`);

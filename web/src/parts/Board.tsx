@@ -1,5 +1,5 @@
 import { Link } from "wouter";
-import { countdown, euros, grade, place, reasonText } from "../format";
+import { countdown, euros, grade, heading, place, reasonText } from "../format";
 import type { Item } from "../types";
 import { Blaze } from "./Blaze";
 
@@ -21,13 +21,14 @@ export function Board({ item, onSave }: Props) {
       <Blaze grade={grade(item)} />
       <div className="board-text">
         <h3>
-          <Link href={`/notice/${item.id}`}>{item.titleEn ?? item.title}</Link>
+          <Link href={`/notice/${item.id}`}>{heading(item)}</Link>
         </h3>
         <p className="where">
           <em>{item.buyer}</em>
           {place(item) ? <span>{place(item)}</span> : null}
           <span className="tag">{item.kind === "grant" ? "Grant" : "Tender"}</span>
         </p>
+        {item.label && !item.titleEn && item.lang !== "eng" ? <p className="about">{item.label}</p> : null}
         {facts.length ? (
           <ul className="facts">
             {facts.map((f) => (
