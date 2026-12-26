@@ -14,6 +14,7 @@ export interface AwardRec {
   country: number;
   size: number;
   bids: number;
+  source: number;
   code: Uint32Array;
 }
 
@@ -37,6 +38,7 @@ export class AwardIndex {
   country = new Uint8Array(0);
   size = new Uint8Array(0);
   bids = new Uint8Array(0);
+  source = new Uint8Array(0);
   code = new Uint32Array(0);
   dirty = new Set<number>();
   private dist = new Uint16Array(0);
@@ -58,6 +60,7 @@ export class AwardIndex {
     this.country = g(this.country, new Uint8Array(cap));
     this.size = g(this.size, new Uint8Array(cap));
     this.bids = g(this.bids, new Uint8Array(cap));
+    this.source = g(this.source, new Uint8Array(cap));
     this.code = g(this.code, new Uint32Array(cap * WORDS));
     this.dist = new Uint16Array(cap);
     this.cap = cap;
@@ -76,6 +79,7 @@ export class AwardIndex {
     this.country[p] = rec.country;
     this.size[p] = rec.size;
     this.bids[p] = rec.bids;
+    this.source[p] = rec.source;
     this.code.set(rec.code, p * WORDS);
     if (track) this.dirty.add(Math.floor(p / AWARD_SEG));
   }
@@ -102,6 +106,7 @@ export class AwardIndex {
       out[o + 32] = this.country[p];
       out[o + 33] = this.size[p];
       out[o + 34] = this.bids[p];
+      out[o + 35] = this.source[p];
       for (let w = 0; w < WORDS; w++) view.setUint32(o + 40 + w * 4, this.code[p * WORDS + w], true);
     }
     return out;
@@ -127,6 +132,7 @@ export class AwardIndex {
           country: bytes[o + 32],
           size: bytes[o + 33],
           bids: bytes[o + 34],
+          source: bytes[o + 35],
           code
         },
         false

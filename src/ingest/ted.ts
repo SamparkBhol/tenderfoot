@@ -53,6 +53,30 @@ export function awardQuery(from: number, to: number): string {
   return `form-type=result AND publication-date>=${ymd(from)} AND publication-date<=${ymd(to)}`;
 }
 
+export interface AwardInfo {
+  pub: string;
+  title: string;
+  buyer: string;
+  winners: string[];
+}
+
+export async function fetchByNumbers(pubs: string[]): Promise<Map<string, AwardInfo>> {
+  const out = new Map<string, AwardInfo>();
+  if (!pubs.length) return out;
+  const page = await search(`publication-number IN (${pubs.join(" ")})`, ["publication-number", "title-proc", "title-lot", "notice-title", "buyer-name", "winner-name"], 1);
+  for (const raw of page.notices) {
+    const pub = String(raw["publication-number"] ?? "");
+    const eng = (raw["notice-title"] as Record<string, string> | undefined)?.eng ?? "";
+    out.set(pub, {
+      pub,
+      title: clip(eng.split(" – ").slice(1).join(" – ") || text(raw["title-proc"]).text || text(raw["title-lot"]).text, 260),
+      buyer: clip(text(raw["buyer-name"]).text, 140),
+      winners: [...new Set(list(raw["winner-name"]))].slice(0, 4).map((w) => clip(w, 90))
+    });
+  }
+  return out;
+}
+
 export const fetchLive = (from: number, to: number, openFrom: number, page: number) =>
   search(liveQuery(from, to, openFrom), NOTICE_FIELDS, page);
 
@@ -178,7 +202,8 @@ export function toAward(raw: Record<string, unknown>, rates: Rates): AwardDraft 
       buyer: hash32(text(raw["buyer-name"]).text.toLowerCase()),
       country: countryIndex(list(raw["buyer-country"])[0]),
       size,
-      bids: tenderCount(raw)
+      bids: tenderCount(raw),
+      source: 0
     },
     title,
     body: text(raw["description-proc"]).text
