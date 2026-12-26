@@ -87,6 +87,7 @@ export function place(item: Pick<Item, "city" | "country">): string {
 
 export function calm(title: string): string {
   const letters = title.replace(/[^\p{L}]/gu, "");
+  if (title.trim().split(/\s+/).length < 4) return title;
   if (letters.length < 16 || letters.replace(/[^\p{Lu}]/gu, "").length / letters.length < 0.75) return title;
   const lower = title.toLowerCase();
   return lower.charAt(0).toUpperCase() + lower.slice(1);

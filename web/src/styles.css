@@ -470,6 +470,7 @@ main,
 }
 
 .page h1 {
+  overflow-wrap: anywhere;
   font-size: clamp(28px, 3.4vw, 38px);
   line-height: 1.12;
   font-weight: 600;
@@ -574,6 +575,7 @@ main,
 }
 
 .board h3 {
+  overflow-wrap: anywhere;
   font-size: 20px;
   line-height: 1.28;
   font-weight: 600;

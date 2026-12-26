@@ -53,3 +53,19 @@ export function parseSearch(q: Record<string, string | undefined>): SearchInput 
     limit: Math.max(1, Math.min(50, n(q.limit) ?? 20))
   };
 }
+
+const STOP = new Set(["the", "and", "for", "with", "from", "that", "this", "des", "der", "die", "und", "les", "pour"]);
+
+export function queryTerms(q: string): string[] {
+  const words = q.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3 && !STOP.has(w));
+  return [...new Set(words)].slice(0, 8);
+}
+
+export function termBoost(terms: string[], item: { title: string; titleEn?: string; label?: string; summary: string }): number {
+  if (!terms.length) return 0;
+  const head = `${item.titleEn ?? ""} ${item.title} ${item.label ?? ""}`.toLowerCase();
+  const body = item.summary.toLowerCase();
+  let hits = 0;
+  for (const t of terms) hits += head.includes(t) ? 2 : body.includes(t) ? 1 : 0;
+  return (0.06 * hits) / (2 * terms.length);
+}

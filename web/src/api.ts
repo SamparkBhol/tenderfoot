@@ -6,13 +6,22 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  let res: Response;
+async function attempt(path: string, init?: RequestInit): Promise<Response | null> {
   try {
-    res = await fetch(path, init);
+    return await fetch(path, init);
   } catch {
-    throw new ApiError("Could not reach Tenderfoot. Check your connection and try again.", 0);
+    return null;
   }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const safe = !init?.method || init.method === "GET" || init.method === "PUT" || init.method === "DELETE";
+  let res = await attempt(path, init);
+  if (safe && (!res || res.status >= 500)) {
+    await new Promise((r) => setTimeout(r, 600));
+    res = await attempt(path, init);
+  }
+  if (!res) throw new ApiError("Could not reach Tenderfoot. Check your connection and try again.", 0);
   const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (!res.ok || !data) throw new ApiError(data?.error ?? "Something went wrong. Try again in a moment.", res.status);
   return data;

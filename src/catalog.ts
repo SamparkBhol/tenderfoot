@@ -19,7 +19,7 @@ import { cleanDraft, draftFromSite, newId, profileText, type Draft, type Prefs, 
 import { DEFAULT_WEIGHTS, rank, type Reason, type Weights } from "./match/rank";
 import { readSite, safeUrl } from "./match/site";
 import { KINDS, SOURCES, type Env, type Notice } from "./model";
-import { buildFilter, type SearchInput } from "./query";
+import { buildFilter, queryTerms, termBoost, type SearchInput } from "./query";
 import { SEG_AWARD, SEG_LIVE, Store } from "./store";
 import { restatChunk } from "./tasks";
 
@@ -246,10 +246,15 @@ export class Catalog extends DurableObject<Env> {
     const limit = input.limit ?? 20;
     const l = this.live;
     if (input.q) {
-      const hits = l.search(await this.queryVector(input.q), filter, limit);
+      const hits = l.search(await this.queryVector(input.q), filter, Math.max(limit, 120));
+      const terms = queryTerms(input.q);
       const items = this.items(hits);
-      items.forEach((it, i) => (it.sem = Math.round(hits[i].score * 1000) / 1000));
-      return { total: l.count(filter), items };
+      items.forEach((it, i) => {
+        it.sem = Math.round(hits[i].score * 1000) / 1000;
+        it.score = Math.round((hits[i].score + termBoost(terms, it)) * 1000) / 1000;
+      });
+      items.sort((x, y) => (y.score ?? 0) - (x.score ?? 0));
+      return { total: l.count(filter), items: items.slice(0, limit) };
     }
     const pool: number[] = [];
     for (let p = 0; p < l.n; p++) if (l.passes(p, filter)) pool.push(p);
