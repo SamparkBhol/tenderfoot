@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tenderfoot",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "CATALOG", "class_name": "Catalog" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Catalog"] }],
+  "observability": { "enabled": true }
+}

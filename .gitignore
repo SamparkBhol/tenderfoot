@@ -1,0 +1,8 @@
+node_modules
+.wrangler
+.dev.vars
+.spike
+dist
+__pycache__
+.venv
+*.log
