@@ -438,6 +438,8 @@ export class Catalog extends DurableObject<Env> {
   }
 
   async status() {
+    const due = await this.ctx.storage.getAlarm();
+    if (due === null || due < Date.now() - 90000) await this.ctx.storage.setAlarm(Date.now() + 500);
     const l = this.live;
     const day = today();
     let open = 0;

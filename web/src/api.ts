@@ -1,0 +1,41 @@
+import type { AwardItem, Brief, Item, Listing, Profile, Status } from "./types";
+
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new ApiError("Could not reach Tenderfoot. Check your connection and try again.", 0);
+  }
+  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!res.ok || !data) throw new ApiError(data?.error ?? "Something went wrong. Try again in a moment.", res.status);
+  return data;
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  headers: { "content-type": "application/json" },
+  body: body === undefined ? undefined : JSON.stringify(body)
+});
+
+export const api = {
+  status: () => call<Status>("/api/status"),
+  search: (query: string) => call<Listing>(`/api/search?${query}`),
+  createProfile: (input: { url?: string; text?: string; name?: string }) =>
+    call<{ profile: Profile }>("/api/profiles", json("POST", input)),
+  profile: (id: string) => call<Profile>(`/api/profiles/${id}`),
+  updateProfile: (id: string, patch: Partial<Profile>) => call<Profile>(`/api/profiles/${id}`, json("PATCH", patch)),
+  matches: (id: string, query: string) => call<Listing>(`/api/profiles/${id}/matches?${query}`),
+  saved: (id: string) => call<Listing>(`/api/profiles/${id}/saved`),
+  save: (id: string, notice: number, on: boolean) =>
+    call<{ saved: boolean }>(`/api/profiles/${id}/saved/${notice}`, { method: on ? "PUT" : "DELETE" }),
+  notice: (id: number) => call<{ item: Item; brief: Brief | null }>(`/api/notices/${id}`),
+  brief: (id: number) => call<{ brief: Brief }>(`/api/notices/${id}/brief`, { method: "POST" }),
+  similar: (id: number) => call<{ awards: AwardItem[] }>(`/api/notices/${id}/similar`)
+};

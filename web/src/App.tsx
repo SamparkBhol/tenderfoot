@@ -1,0 +1,31 @@
+import { Route, Switch } from "wouter";
+import { Home } from "./pages/Home";
+import { Matches } from "./pages/Matches";
+import { Method } from "./pages/Method";
+import { Notice } from "./pages/Notice";
+import { Saved } from "./pages/Saved";
+import { Search } from "./pages/Search";
+import { Shell } from "./parts/Shell";
+
+export function App() {
+  return (
+    <Shell>
+      <Switch>
+        <Route path="/" component={Home} />
+        <Route path="/p/:id/saved">{(p) => <Saved id={p.id} />}</Route>
+        <Route path="/p/:id">{(p) => <Matches id={p.id} />}</Route>
+        <Route path="/notice/:id">{(p) => <Notice id={Number(p.id)} />}</Route>
+        <Route path="/search" component={Search} />
+        <Route path="/how" component={Method} />
+        <Route>
+          <section className="page">
+            <h1>That page is not here</h1>
+            <p>
+              <a href="/">Go to the start</a>
+            </p>
+          </section>
+        </Route>
+      </Switch>
+    </Shell>
+  );
+}
