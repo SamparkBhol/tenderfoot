@@ -1,8 +1,8 @@
 import type { Catalog, Item } from "./catalog";
+import { REGIONS } from "./lib/geo";
 import type { SearchInput } from "./query";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const EU = "AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO,CH".split(",");
 
 interface Rpc {
   jsonrpc: "2.0";
@@ -12,7 +12,7 @@ interface Rpc {
 }
 
 const filters = {
-  region: { type: "string", enum: ["eu", "uk", "us"], description: "Limit to the EU and its neighbours, the United Kingdom or the United States." },
+  region: { type: "string", enum: Object.keys(REGIONS), description: "Limit to one part of the world. eu includes its neighbours." },
   kind: { type: "string", enum: ["tender", "grant"], description: "Limit to public tenders or to grants." },
   closing_within_days: { type: "integer", minimum: 1, maximum: 365, description: "Only notices that close within this many days." },
   limit: { type: "integer", minimum: 1, maximum: 20, description: "How many results to return. Default 8." }
@@ -23,7 +23,7 @@ const TOOLS = [
     name: "search_opportunities",
     title: "Search open tenders and grants",
     description:
-      "Search currently open public tenders (EU, UK) and grants (US) by meaning, in any language. Returns title, buyer, country, deadline, estimated value in euros and the official link.",
+      "Search currently open public tenders and grants from around the world by meaning, in any language. Returns title, buyer, country, deadline, estimated value in euros and the official link.",
     inputSchema: {
       type: "object",
       properties: { query: { type: "string", description: "What to look for, for example satellite ground station software." }, ...filters },
@@ -52,7 +52,7 @@ const TOOLS = [
 function toInput(a: Record<string, unknown>): SearchInput {
   const region = a.region;
   return {
-    countries: region === "eu" ? EU : region === "uk" ? ["GB"] : region === "us" ? ["US"] : undefined,
+    countries: REGIONS[String(region ?? "")],
     kind: a.kind === "tender" || a.kind === "grant" ? a.kind : undefined,
     days: typeof a.closing_within_days === "number" ? a.closing_within_days : undefined,
     limit: Math.max(1, Math.min(20, typeof a.limit === "number" ? a.limit : 8))
@@ -127,7 +127,7 @@ async function handle(msg: Rpc, catalog: DurableObjectStub<Catalog>, origin: str
       protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1],
       capabilities: { tools: {} },
       serverInfo: { name: "tenderfoot", title: "Tenderfoot", version: "1.0.0" },
-      instructions: "Search and rank currently open public tenders (EU, UK) and grants (US). Use match_company with a description of what a company sells to get ranked opportunities, then get_opportunity for details."
+      instructions: "Search and rank currently open public tenders and grants from around the world. Use match_company with a description of what a company sells to get ranked opportunities, then get_opportunity for details."
     });
   }
   if (msg.method === "ping") return ok({});

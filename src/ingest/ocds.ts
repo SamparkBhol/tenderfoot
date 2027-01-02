@@ -55,10 +55,14 @@ export const FEEDS = {
     notice: (r: Release) => `https://www.find-tender.service.gov.uk/Notice/${r.id}`
   },
   cf: {
-    start: (from: string) => `https://www.contractsfinder.service.gov.uk/Published/Notices/OCDS/Search?limit=100&publishedFrom=${from}Z`,
+    start: (from: string) => `https://www.contractsfinder.service.gov.uk/Published/Notices/OCDS/Search?limit=100&stages=tender&publishedFrom=${from}Z`,
     notice: (r: Release) => `https://www.contractsfinder.service.gov.uk/Notice/${(r.id ?? "").slice(0, 36)}`
+  },
+  sco: {
+    start: () => "",
+    notice: (r: Release) => `https://www.publiccontractsscotland.gov.uk/search/show/search_view.aspx?ID=${(r.id ?? "").split("-").pop()}`
   }
-} as const;
+};
 
 export type FeedId = keyof typeof FEEDS;
 

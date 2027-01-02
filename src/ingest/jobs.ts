@@ -8,6 +8,7 @@ import { clip, dayOf, hash53, today } from "../lib/util";
 import { KINDS, SOURCES, type Notice } from "../model";
 import { SEG_AWARD, SEG_LIVE, type Store } from "../store";
 import type { Rates } from "./fx";
+import type { OpenFeed } from "./open";
 import { GRANTS_PAGE, grantNotice, searchGrants } from "./grants";
 import { FEEDS, fetchOcds, ocdsAward, ocdsNotice, type FeedId } from "./ocds";
 import { TED_PAGE, TED_WINDOW, fetchAwards, fetchLive, toAward, toNotice, type AwardDraft, type TedPage } from "./ted";
@@ -34,6 +35,10 @@ export interface FeedJob extends Meta {
   from: string;
   mark?: string;
   next?: string;
+}
+
+export interface OpenJob extends Meta {
+  cursor?: string;
 }
 
 export interface GrantsJob extends Meta {
@@ -278,4 +283,18 @@ export function prune(d: Deps, source: number, keep: Set<number>): number {
   }
   if (dropped) flushLive(d);
   return dropped;
+}
+
+export const newOpen = (): OpenJob => ({ seen: 0, added: 0, fails: 0 });
+
+export async function stepOpen(d: Deps, feed: OpenFeed, job: OpenJob): Promise<boolean> {
+  const step = await feed.step(job.cursor, today(), d.rates);
+  const prepared = await prepare(d, step.notices);
+  job.added += commit(d, prepared);
+  job.seen += step.seen;
+  job.cursor = step.next;
+  if (!step.next) job.rest = Date.now() + feed.hours * 3600000;
+  job.ok = Date.now();
+  d.persist();
+  return true;
 }

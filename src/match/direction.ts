@@ -40,6 +40,11 @@ const tally = <T>(m: Map<number, T[]>, key: number, v: T) => {
   else m.set(key, [v]);
 };
 
+const family = (cpv: number): number => {
+  const division = Math.floor(cpv / 1000000);
+  return division === 48 || division === 72 ? 72 : Math.floor(cpv / 100000);
+};
+
 export interface Anchor {
   vec: Int8Array;
   cpv: string[];
@@ -48,9 +53,9 @@ export interface Anchor {
 export function similarAwards(awards: AwardIndex, anchors: Anchor[]): number[] {
   const hits = new Map<number, number>();
   for (const a of anchors) {
-    const groups = new Set(a.cpv.map((c) => Number(c.slice(0, 3))).filter((g) => g > 0));
+    const groups = new Set(a.cpv.map((c) => family(Number(c))).filter((g) => g > 0));
     for (const h of awards.nearest(toCode(a.vec), PER_NOTICE, MAX_DIST)) {
-      if (groups.size ? !groups.has(Math.floor(awards.cpv[h.pos] / 100000)) : h.dist > STRICT) continue;
+      if (groups.size ? !groups.has(family(awards.cpv[h.pos])) : h.dist > STRICT) continue;
       hits.set(h.pos, Math.min(h.dist, hits.get(h.pos) ?? 999));
     }
   }

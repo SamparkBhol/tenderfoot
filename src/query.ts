@@ -1,5 +1,5 @@
 import type { LiveFilter } from "./index/live";
-import { countryIndex } from "./lib/geo";
+import { REGIONS, countryIndex } from "./lib/geo";
 import { today } from "./lib/util";
 import { KINDS, type Kind } from "./model";
 
@@ -42,7 +42,7 @@ export function parseSearch(q: Record<string, string | undefined>): SearchInput 
   const csv = (v: string | undefined) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
   return {
     q: q.q?.trim().slice(0, 600) || undefined,
-    countries: csv(q.country)?.slice(0, 40),
+    countries: REGIONS[q.region ?? ""] ?? csv(q.country)?.slice(0, 60),
     divisions: csv(q.cpv)?.map(Number).filter((d) => Number.isInteger(d)).slice(0, 45),
     kind: KINDS.includes(q.kind as Kind) ? (q.kind as Kind) : undefined,
     minValue: n(q.min),

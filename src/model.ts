@@ -1,4 +1,4 @@
-export const SOURCES = ["ted", "fts", "cf", "grants", "eu"] as const;
+export const SOURCES = ["ted", "fts", "cf", "grants", "eu", "wb", "ca", "za", "co", "fr", "sco"] as const;
 export type SourceId = (typeof SOURCES)[number];
 export const KINDS = ["tender", "grant"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -24,6 +24,7 @@ export interface Notice {
   procedure?: string;
   nature?: string;
   sme?: boolean;
+  access?: string;
   url: string;
   docs?: string;
 }

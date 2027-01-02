@@ -15,6 +15,7 @@ export interface Requirement {
   status: Status;
   why: string;
   fact?: string;
+  ask?: string;
 }
 
 export interface Question {
@@ -74,7 +75,10 @@ need: one short plain English sentence.
 quote: the exact words from the notice that say so, copied without changes, in the original language, at most 25 words.
 hard: true if a bidder without it would be ruled out.
 form: true if it is only paperwork that any honest, registered company can supply, such as a self declaration, a company register extract or naming a contact person.
-Leave out exclusion grounds that apply to everyone, such as bankruptcy, unpaid tax, corruption or sanctions, and sentences that only point to the documents. If the notice lists no such needs, reply with [].`;
+Leave out exclusion grounds that apply to everyone, such as bankruptcy, unpaid tax, corruption or sanctions, and sentences that only point to the documents.`;
+
+const NUMBERED = "\nThe text is a numbered list of what this buyer asks for. Return at least one item for every number, merging only exact repeats.";
+const MAYBE = "\nIf the notice states no such needs, reply with [].";
 
 const AGENT = `You are a careful bid analyst working for the company below. Work through the numbered requirements one at a time with set_status.
 Use only the company facts given. A status of met or not_met must name the fact it rests on. If the facts do not cover a requirement, the status is unknown and you call ask_company with one short question the company can answer in a few words.
@@ -101,8 +105,8 @@ const TOOLS: Tool[] = [
     description: "Ask the company for one missing fact.",
     parameters: {
       type: "object",
-      properties: { fact: { type: "string", enum: [...FACT_KEYS] }, question: { type: "string" } },
-      required: ["fact", "question"]
+      properties: { requirement: { type: "integer" }, question: { type: "string" } },
+      required: ["requirement", "question"]
     }
   },
   {
@@ -124,7 +128,8 @@ const TOOLS: Tool[] = [
   }
 ];
 
-const MAX_TURNS = 14;
+const HURDLES = new Set(["turnover", "references", "insurance", "guarantee"]);
+const MAX_TURNS = 12;
 const LISTING = new Set(["Right to trade", "Financial standing", "Ability and experience", "Quality and environment schemes", "What bidders must show", "Guarantee"]);
 const plain = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
@@ -215,17 +220,26 @@ export async function analyse(d: AnalystDeps, profile: Profile, notice: Notice, 
   step(full.official ? `Read ${full.passages.length} sections of the full notice` : "The full notice is not available here, so I am using its summary");
 
   const listedInNotice = full.passages.filter((p) => LISTING.has(p.head));
+  const numbered = listedInNotice.slice(0, 9).map((p, i) => `${i + 1}. ${p.text}`).join("\n");
   const extract = async () => {
-    const reply = await chat(d.ai, EXTRACT, `Title: ${notice.title}\nBuyer: ${notice.buyer}, ${notice.country}\n${source}`, 2600, STRONG_MODEL).catch(() => null);
+    const reply = await chat(
+      d.ai,
+      EXTRACT + (numbered ? NUMBERED : MAYBE),
+      `Title: ${notice.title}\nBuyer: ${notice.buyer}, ${notice.country}\n${numbered || source}`,
+      2600,
+      STRONG_MODEL
+    ).catch(() => null);
     if (reply) spend(reply.neurons);
-    return parseList<Partial<Requirement>>(reply?.text ?? "").filter((r) => typeof r.need === "string" && typeof r.quote === "string");
+    return parseList<Partial<Requirement>>(reply?.text ?? "")
+      .filter((r) => typeof r.need === "string" && typeof r.quote === "string")
+      .map((r) => ({ ...r, quote: r.quote!.replace(/^\s*(\[[^\]]*\]|\d+\.)\s*/, "") }));
   };
   let listed = await extract();
   if (!listed.length && listedInNotice.length) listed = await extract();
   run.requirements = listed
     .filter((r) => quoted(r.quote!, source))
     .slice(0, 9)
-    .map((r) => ({ topic: clip(String(r.topic ?? "other"), 20), need: clip(r.need!, 220), quote: clip(r.quote!, 260), hard: r.hard !== false, form: r.form === true, status: "unknown" as Status, why: "" }));
+    .map((r) => ({ topic: clip(String(r.topic ?? "other"), 20), need: clip(r.need!, 220), quote: clip(r.quote!, 260), hard: r.hard !== false, form: r.form === true && !HURDLES.has(String(r.topic)), status: "unknown" as Status, why: "" }));
   const dropped = listed.length - run.requirements.length;
   if (!run.requirements.length && listedInNotice.length)
     run.requirements = listedInNotice.slice(0, 6).map((p) => ({ topic: "other", need: clip(p.text, 220), quote: clip(p.text, 260), hard: true, form: false, status: "unknown" as Status, why: "" }));
@@ -235,11 +249,12 @@ export async function analyse(d: AnalystDeps, profile: Profile, notice: Notice, 
       : "The notice itself lists no specific requirements"
   );
 
+  const hurdles = run.requirements.filter((r) => !r.form);
   const messages: unknown[] = [
     { role: "system", content: AGENT },
     {
       role: "user",
-      content: `Company facts\n${factSheet(profile)}\n\nNotice: ${notice.titleEn ?? notice.title}\nBuyer country: ${notice.country}\nValue: ${notice.value ? `about EUR ${notice.value}` : "not stated"}\nDuration: ${full.months ? `${full.months} months` : "not stated"}\nBid languages: ${full.languages.join(", ") || "not stated"}\nAbout: ${clip(notice.summary, 700)}\n\nRequirements\n${run.requirements.map((r, i) => `${i + 1}. ${r.need}`).join("\n") || "none listed"}`
+      content: `Company facts\n${factSheet(profile)}\n\nNotice: ${notice.titleEn ?? notice.title}\nBuyer country: ${notice.country}\nValue: ${notice.value ? `about EUR ${notice.value}` : "not stated"}\nDuration: ${full.months ? `${full.months} months` : "not stated"}\nBid languages: ${full.languages.join(", ") || "not stated"}\nAbout: ${clip(notice.summary, 700)}\n\nRequirements\n${hurdles.map((r, i) => `${i + 1}. ${r.need}`).join("\n") || "none, call finish now"}`
     }
   ];
   let role = "";
@@ -253,7 +268,7 @@ export async function analyse(d: AnalystDeps, profile: Profile, notice: Notice, 
     if (!t) break;
     spend(t.neurons);
     if (!t.calls.length) {
-      if (run.requirements.every((r) => r.why)) break;
+      if (hurdles.length && hurdles.every((r) => r.why)) break;
       messages.push({ role: "assistant", content: t.text }, { role: "user", content: "Use the tools. Set a status for each remaining requirement, then call finish." });
       continue;
     }
@@ -261,7 +276,7 @@ export async function analyse(d: AnalystDeps, profile: Profile, notice: Notice, 
     for (const c of t.calls) {
       let result = "ok";
       if (c.name === "set_status") {
-        const r = run.requirements[Number(c.args.requirement) - 1];
+        const r = hurdles[Number(c.args.requirement) - 1];
         if (!r) result = "no such requirement";
         else {
           const fact = String(c.args.fact ?? "none");
@@ -277,9 +292,8 @@ export async function analyse(d: AnalystDeps, profile: Profile, notice: Notice, 
           step(`Checked: ${clip(r.need, 90)}`);
         }
       } else if (c.name === "ask_company") {
-        const fact = String(c.args.fact ?? "other");
-        const ask = clip(String(c.args.question ?? ""), 180);
-        if (ask && !run.questions.some((q) => q.fact === fact) && !profile.facts[fact as never]) run.questions.push({ fact, ask });
+        const r = hurdles[Number(c.args.requirement) - 1];
+        if (r) r.ask = clip(String(c.args.question ?? ""), 180);
       } else if (c.name === "find_partners") {
         step("Looking for firms that won similar contracts");
         run.partners = await d.winners(notice.country).catch(() => []);
@@ -292,14 +306,15 @@ export async function analyse(d: AnalystDeps, profile: Profile, notice: Notice, 
     }
   }
   for (const r of run.requirements) {
-    if (r.form && r.status !== "not_met") r.why = "Paperwork to prepare for the bid.";
-    else if (!r.why || r.status === "unknown") r.why = "Your facts do not cover this yet.";
-    if (r.form || r.status !== "unknown") continue;
-    const [fact, ask] = ASK[r.topic] ?? ["other", `Can you show this: ${r.need}`];
+    if (r.form) {
+      r.why = "Paperwork to prepare for the bid.";
+      continue;
+    }
+    if (!r.why || r.status === "unknown") r.why = "Your facts do not cover this yet.";
+    if (r.status !== "unknown") continue;
+    const [fact, ask] = ASK[r.topic] ?? ["other", r.ask || `Can you show this: ${r.need}`];
     if (!run.questions.some((q) => q.fact === fact)) run.questions.push({ fact, ask });
   }
-  const needed = new Set(run.requirements.filter((r) => !r.form && r.status === "unknown").length ? run.questions.map((q) => q.fact) : []);
-  run.questions = run.questions.filter((q) => needed.has(q.fact)).slice(0, 5);
   run.risks = risksFor(run, notice, profile, d.bids);
   const verdict = decide(run, role || "lead");
   run.call = verdict.call;

@@ -6,10 +6,11 @@ import { FLAG_TITLED, LiveIndex, type Hit } from "./index/live";
 import { DIM, toCode } from "./index/quant";
 import { FALLBACK, fetchRates, type Rates } from "./ingest/fx";
 import {
-  NEAR_DIST, attempt, due, newFeed, newGrants, newWindow, prune, seed, stepAwards, stepFeed, stepGrants, stepLive,
-  type Deps, type FeedJob, type GrantsJob, type Meta, type WindowJob
+  NEAR_DIST, attempt, due, newFeed, newGrants, newOpen, newWindow, prune, seed, stepAwards, stepFeed, stepGrants, stepLive, stepOpen,
+  type Deps, type FeedJob, type GrantsJob, type Meta, type OpenJob, type WindowJob
 } from "./ingest/jobs";
 import { fetchFtsAward } from "./ingest/ocds";
+import { OPEN_FEEDS } from "./ingest/open";
 import { fetchByNumbers, type AwardInfo } from "./ingest/ted";
 import { countryCode } from "./lib/geo";
 import { clip, dayOf, isoOf, today } from "./lib/util";
@@ -20,11 +21,11 @@ import {
   type Draft, type Facts, type Prefs, type Profile
 } from "./match/profile";
 import { Desk, POSSIBLE, STRONG, fitScore, type Fit, type Progress } from "./match/desk";
-import { direction, type Direction } from "./match/direction";
+import { direction, similarAwards, type Direction } from "./match/direction";
 import { retrieve } from "./match/retrieve";
 import { analyse, outline, type Partner, type Run } from "./agent/analyst";
 import { readSite, safeUrl } from "./match/site";
-import { KINDS, SOURCES, type Env, type Notice } from "./model";
+import { KINDS, SOURCES, type Env, type Notice, type SourceId } from "./model";
 import { buildFilter, queryTerms, termBoost, type SearchInput } from "./query";
 import { SEG_AWARD, SEG_LIVE, Store } from "./store";
 import { restatChunk } from "./tasks";
@@ -39,6 +40,7 @@ interface Jobs {
   fts: FeedJob;
   cf: FeedJob;
   grants: GrantsJob;
+  open: Partial<Record<SourceId, OpenJob>>;
   fx: number;
   paused?: boolean;
   restat?: number;
@@ -136,6 +138,7 @@ export class Catalog extends DurableObject<Env> {
         fts: saved.fts ?? newFeed(365),
         cf: saved.cf ?? newFeed(120),
         grants: saved.grants ?? newGrants(),
+        open: saved.open ?? {},
         fx: saved.fx ?? 0
       };
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + 2000);
@@ -213,12 +216,17 @@ export class Catalog extends DurableObject<Env> {
     if (due(j.fts)) runs.push(attempt(j.fts, () => stepFeed(d, "fts", j.fts)));
     if (due(j.cf)) runs.push(attempt(j.cf, () => stepFeed(d, "cf", j.cf)));
     if (due(j.grants)) runs.push(attempt(j.grants, () => this.grantsStep(d)));
+    for (const [id, feed] of Object.entries(OPEN_FEEDS) as [SourceId, NonNullable<(typeof OPEN_FEEDS)[SourceId]>][]) {
+      const job = (j.open[id] ??= newOpen());
+      if (!due(job) || runs.length >= 4) continue;
+      runs.push(attempt(job, () => stepOpen(d, feed, job)));
+    }
     return runs;
   }
 
   private idle(): number {
     const j = this.jobs;
-    const wake = Math.min(...[j.live, j.awards, j.fts, j.cf, j.grants].map((m: Meta) => m.rest ?? Infinity));
+    const wake = Math.min(...[j.live, j.awards, j.fts, j.cf, j.grants, ...Object.values(j.open)].map((m: Meta) => m.rest ?? Infinity));
     return Math.max(5000, Math.min(20 * 60000, wake - Date.now()));
   }
 
@@ -505,7 +513,10 @@ export class Catalog extends DurableObject<Env> {
     const pos = this.live.byId.get(notice);
     if (pos === undefined || !this.awards.n) return [];
     const a = this.awards;
-    const near = a.nearest(toCode(this.live.vector(pos)), 160, NEAR_DIST).filter(({ pos: p }) => a.source[p] === 0 && a.winners[p * 3] && !a.winners[p * 3 + 1]);
+    const body = this.store.notices([notice]).get(notice);
+    const near = similarAwards(a, [{ vec: this.live.vector(pos), cpv: body?.cpv ?? [] }])
+      .filter((p) => a.source[p] === 0 && a.winners[p * 3] && !a.winners[p * 3 + 1])
+      .map((p) => ({ pos: p }));
     const local = near.filter(({ pos: p }) => countryCode(a.country[p]) === country);
     const picks: number[] = [];
     const seen = new Set<number>();
@@ -760,12 +771,14 @@ export class Catalog extends DurableObject<Env> {
       awards: this.awards.n,
       bySource,
       byKind,
+      countries: new Set([...Array(l.n).keys()].filter((p) => l.alive(p, day) && l.country[p]).map((p) => l.country[p])).size,
       jobs: {
         live: job(this.jobs.live),
         awards: job(this.jobs.awards),
         fts: feed(this.jobs.fts),
         cf: feed(this.jobs.cf),
         grants: { start: this.jobs.grants.start, ...meta(this.jobs.grants) },
+        ...Object.fromEntries(Object.entries(this.jobs.open).map(([k, v]) => [k, { paging: !!v.cursor, ...meta(v) }])),
         restat: this.jobs.restat ?? null,
         paused: !!this.jobs.paused
       },
@@ -777,7 +790,10 @@ export class Catalog extends DurableObject<Env> {
   async control(cmd: string, arg?: { model?: string; titles?: string[]; extra?: Record<string, unknown> }): Promise<unknown> {
     if (cmd === "pause" || cmd === "resume") this.jobs.paused = cmd === "pause";
     else if (cmd === "rescan") this.jobs.live = { ...newWindow(dayOf("2021-01-01"), today()), added: this.jobs.live.added };
-    else if (cmd === "restat") this.jobs.restat = 0;
+    else if (cmd === "refeed") {
+      this.jobs.cf = newFeed(150);
+      this.jobs.open = {};
+    } else if (cmd === "restat") this.jobs.restat = 0;
     else if (cmd === "titles") {
       const res = await translateTitles(this.env.AI, arg?.titles ?? [], arg?.model, arg?.extra);
       this.budget.spend("translate", res.neurons);

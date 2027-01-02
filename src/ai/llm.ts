@@ -90,7 +90,7 @@ export async function converse(ai: Ai, messages: unknown[], tools: Tool[], maxTo
     ...(OPTIONS[model] ?? {})
   } as never)) as {
     choices?: { message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
+    usage?: { neurons?: number; prompt_tokens?: number; completion_tokens?: number };
   };
   const message = res.choices?.[0]?.message ?? {};
   const calls = (message.tool_calls ?? []).map((c): ToolCall => {
@@ -105,6 +105,6 @@ export async function converse(ai: Ai, messages: unknown[], tools: Tool[], maxTo
     text: (message.content ?? "").trim(),
     calls,
     raw: { role: "assistant", content: message.content ?? "", tool_calls: message.tool_calls },
-    neurons: ((res.usage?.prompt_tokens ?? 1500) * inRate + (res.usage?.completion_tokens ?? 200) * outRate) / 1e6
+    neurons: res.usage?.neurons ?? ((res.usage?.prompt_tokens ?? 1500) * inRate + (res.usage?.completion_tokens ?? 200) * outRate) / 1e6
   };
 }

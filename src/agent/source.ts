@@ -1,4 +1,5 @@
 import { clip } from "../lib/util";
+import { plain } from "../ingest/open";
 import type { Notice } from "../model";
 
 export interface Passage {
@@ -142,6 +143,11 @@ export async function fullNotice(n: Notice): Promise<FullNotice> {
     if (n.source === "ted") {
       const full = parseEforms(await load(`https://ted.europa.eu/en/notice/${id}/xml`));
       if (full.passages.length) return { ...full, docsUrl: full.docsUrl ?? n.docs };
+    } else if (n.source === "wb") {
+      const data = JSON.parse(await load(`https://search.worldbank.org/api/v2/procnotices?format=json&rows=1&id=${id}`)) as { procnotices?: { notice_text?: string }[] };
+      const text = plain(data.procnotices?.[0]?.notice_text);
+      if (text.length > 200)
+        return { ...fallback, passages: (text.match(/[\s\S]{1,850}(?:\. |$)/g) ?? [text]).slice(0, 11).map((t) => ({ head: "Notice text", text: clip(t, 900) })), official: true };
     } else if (n.source === "fts" || n.source === "cf") {
       const url =
         n.source === "fts"
