@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import type { Fail, ProfileInput, ProfilePatch } from "./catalog";
 import { atom } from "./feeds/atom";
 import { calendar } from "./feeds/ics";
+import { readSite, safeUrl } from "./match/site";
 import { mcp } from "./mcp";
 import type { Env } from "./model";
 import { parseSearch } from "./query";
@@ -82,6 +83,29 @@ app.post("/api/titles", async (c) => {
   return c.json({ titles: await catalog(c.env).titles(input.ids.slice(0, 30).map(Number), ip(c)) });
 });
 
+app.put("/api/profiles/:id/no/:notice", async (c) =>
+  (await catalog(c.env).vote(c.req.param("id"), Number(c.req.param("notice")), true)) ? c.json({ hidden: true }) : missing(c)
+);
+
+app.delete("/api/profiles/:id/no/:notice", async (c) =>
+  (await catalog(c.env).vote(c.req.param("id"), Number(c.req.param("notice")), false)) ? c.json({ hidden: false }) : missing(c)
+);
+
+app.get("/api/profiles/:id/direction", async (c) => reply(c, await catalog(c.env).direction(c.req.param("id"))));
+
+app.get("/api/profiles/:id/reviews/:notice", async (c) => {
+  const run = await catalog(c.env).review(c.req.param("id"), Number(c.req.param("notice")));
+  return c.json({ run });
+});
+
+app.post("/api/profiles/:id/reviews/:notice", async (c) =>
+  reply(c, await catalog(c.env).startReview(c.req.param("id"), Number(c.req.param("notice")), ip(c)))
+);
+
+app.post("/api/profiles/:id/reviews/:notice/outline", async (c) =>
+  reply(c, await catalog(c.env).outline(c.req.param("id"), Number(c.req.param("notice"))))
+);
+
 app.get("/api/notices/:id", async (c) => reply(c, await catalog(c.env).notice(Number(c.req.param("id")))));
 
 app.post("/api/notices/:id/brief", async (c) => reply(c, await catalog(c.env).brief(Number(c.req.param("id")), ip(c))));
@@ -113,11 +137,25 @@ app.use("/admin/*", async (c, next) => {
   await next();
 });
 
-app.post("/admin/weights", async (c) => c.json(await catalog(c.env).setWeights((await body(c)) ?? ({} as never))));
-
 app.get("/admin/segment/:kind/:seg", async (c) => {
   const data = await catalog(c.env).segment(Number(c.req.param("kind")), Number(c.req.param("seg")));
   return data ? c.body(data as unknown as ArrayBuffer, 200, { "content-type": "application/octet-stream" }) : missing(c);
+});
+
+app.post("/admin/lab", async (c) => {
+  const q = JSON.parse(await c.req.text()) as { model: string; input: unknown; neurons?: number };
+  return c.json((await catalog(c.env).lab(q.model, q.input, q.neurons ?? 1)) as object);
+});
+
+app.post("/admin/site", async (c) => {
+  const q = JSON.parse(await c.req.text()) as { url: string };
+  const target = safeUrl(q.url);
+  return c.json(target ? await readSite(target).catch((e) => ({ error: String(e) })) : { error: "bad url" });
+});
+
+app.post("/admin/candidates", async (c) => {
+  const q = JSON.parse(await c.req.text()) as { queries: string[]; per?: number; input?: object };
+  return c.json(await catalog(c.env).candidates(q.queries.slice(0, 14), q.per ?? 40, q.input ?? {}));
 });
 
 app.post("/admin/:cmd", async (c) => c.json(await catalog(c.env).control(c.req.param("cmd"), (await body(c)) ?? undefined)));

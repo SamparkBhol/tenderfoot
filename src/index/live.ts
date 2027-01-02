@@ -2,6 +2,7 @@ import { DIM, SCALE } from "./quant";
 
 export const LIVE_REC = 32 + DIM;
 export const LIVE_SEG = 1024;
+export const STALE = 400;
 export const FLAG_SME = 1;
 export const FLAG_DEAD = 2;
 export const FLAG_TITLED = 4;
@@ -34,6 +35,7 @@ export interface LiveFilter {
   minValue?: number;
   maxValue?: number;
   sme?: boolean;
+  afterId?: number;
 }
 
 export interface Hit {
@@ -129,7 +131,7 @@ export class LiveIndex {
   alive(pos: number, day: number): boolean {
     if (this.flags[pos] & FLAG_DEAD) return false;
     const d = this.deadline[pos];
-    return d === 0 || d >= day;
+    return d === 0 ? this.published[pos] >= day - STALE : d >= day;
   }
 
   vector(pos: number): Int8Array {
@@ -192,8 +194,9 @@ export class LiveIndex {
 
   passes(p: number, f: LiveFilter): boolean {
     if (this.flags[p] & FLAG_DEAD) return false;
+    if (f.afterId !== undefined && this.id[p] <= f.afterId) return false;
     const d = this.deadline[p];
-    if (d !== 0 && d < f.from) return false;
+    if (d === 0 ? this.published[p] < f.from - STALE : d < f.from) return false;
     if (f.until !== undefined && (d === 0 || d > f.until)) return false;
     if (f.since !== undefined && this.published[p] < f.since) return false;
     if (f.kind !== undefined && this.kind[p] !== f.kind) return false;

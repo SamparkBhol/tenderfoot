@@ -3,7 +3,7 @@ import { embed, queryText } from "./ai/embed";
 import { Budget } from "./budget";
 import { AwardIndex } from "./index/awards";
 import { FLAG_TITLED, LiveIndex, type Hit } from "./index/live";
-import { toCode } from "./index/quant";
+import { DIM, toCode } from "./index/quant";
 import { FALLBACK, fetchRates, type Rates } from "./ingest/fx";
 import {
   NEAR_DIST, attempt, due, newFeed, newGrants, newWindow, prune, seed, stepAwards, stepFeed, stepGrants, stepLive,
@@ -12,16 +12,26 @@ import {
 import { fetchFtsAward } from "./ingest/ocds";
 import { fetchByNumbers, type AwardInfo } from "./ingest/ted";
 import { countryCode } from "./lib/geo";
-import { dayOf, isoOf, today } from "./lib/util";
+import { clip, dayOf, isoOf, today } from "./lib/util";
 import { Limiter } from "./limiter";
 import { translateTitles, writeBrief, type Brief } from "./match/brief";
-import { cleanDraft, draftFromSite, newId, profileText, type Draft, type Prefs, type Profile } from "./match/profile";
-import { DEFAULT_WEIGHTS, rank, type Reason, type Weights } from "./match/rank";
+import {
+  cleanDraft, cleanFacts, draftFromSite, draftFromText, newId, normalise, queryTexts, revision,
+  type Draft, type Facts, type Prefs, type Profile
+} from "./match/profile";
+import { Desk, POSSIBLE, STRONG, fitScore, type Fit, type Progress } from "./match/desk";
+import { direction, type Direction } from "./match/direction";
+import { retrieve } from "./match/retrieve";
+import { analyse, outline, type Partner, type Run } from "./agent/analyst";
 import { readSite, safeUrl } from "./match/site";
 import { KINDS, SOURCES, type Env, type Notice } from "./model";
 import { buildFilter, queryTerms, termBoost, type SearchInput } from "./query";
 import { SEG_AWARD, SEG_LIVE, Store } from "./store";
 import { restatChunk } from "./tasks";
+
+const SHORTLIST = 60;
+const NIGHTLY = 24;
+const RUN_LIMIT = 180000;
 
 interface Jobs {
   live: WindowJob;
@@ -37,12 +47,12 @@ interface Jobs {
 
 export interface Item extends Notice {
   id: number;
-  score?: number;
-  sem?: number;
+  fit?: number;
+  strong?: boolean;
+  fresh?: boolean;
   bids?: number;
   smeRate?: number;
   similar: number;
-  reasons?: Reason[];
   saved?: boolean;
   open: boolean;
 }
@@ -71,7 +81,22 @@ export interface ProfileInput {
   name?: string;
 }
 
-export type ProfilePatch = Partial<Draft> & { prefs?: Prefs };
+export type ProfilePatch = Partial<Draft> & { prefs?: Prefs; watch?: boolean };
+
+export interface Change {
+  notice: number;
+  at: number;
+  title: string;
+  what: string;
+}
+
+export interface Matches {
+  profile: Profile;
+  total: number;
+  items: Item[];
+  progress: Progress;
+  changes: Change[];
+}
 
 const QUERY_CACHE = 300;
 const SIZE_NAMES = ["", "micro", "small", "medium", "large"];
@@ -84,7 +109,7 @@ export class Catalog extends DurableObject<Env> {
   private budget!: Budget;
   private rates: Rates = FALLBACK;
   private jobs!: Jobs;
-  private weights: Weights = DEFAULT_WEIGHTS;
+  private desk!: Desk;
   private busy = false;
   private translating = new Set<number>();
   private queries = new Map<string, Float32Array>();
@@ -102,7 +127,7 @@ export class Catalog extends DurableObject<Env> {
       for (const data of this.store.segments(SEG_AWARD)) this.awards.unpack(data);
       this.budget = new Budget(this.store);
       this.rates = this.store.get<Rates>("rates") ?? FALLBACK;
-      this.weights = this.store.get<Weights>("weights") ?? DEFAULT_WEIGHTS;
+      this.desk = new Desk(env.AI, this.live, this.store, this.budget);
       const saved = this.store.get<Partial<Jobs>>("jobs") ?? {};
       this.jobs = {
         ...saved,
@@ -128,8 +153,30 @@ export class Catalog extends DurableObject<Env> {
       persist: () => {
         this.store.set("jobs", this.jobs);
         this.budget.save();
-      }
+      },
+      moved: (from, to, before, after) => this.moved(from, to, before, after)
     };
+  }
+
+  private moved(from: number, to: number, before: Notice | undefined, after: Notice) {
+    const holders = this.store.run<{ profile: string }>("SELECT profile FROM saved WHERE notice = ?", from);
+    const notes: string[] = [];
+    if (before && before.deadline !== after.deadline) notes.push(after.deadline ? `The deadline is now ${after.deadline}` : "The deadline was removed");
+    if (before && before.value !== after.value && after.value) notes.push(`The value is now about EUR ${after.value.toLocaleString("en")}`);
+    if (before && !notes.length && before.summary !== after.summary) notes.push("The description was changed");
+    for (const h of holders) {
+      this.store.run("UPDATE OR REPLACE saved SET notice = ? WHERE profile = ? AND notice = ?", to, h.profile, from);
+      if (notes.length)
+        this.store.run(
+          "INSERT OR REPLACE INTO change(profile, notice, at, body) VALUES(?, ?, ?, ?)",
+          h.profile,
+          to,
+          Date.now(),
+          JSON.stringify({ title: after.titleEn ?? before?.titleEn ?? after.title, what: notes.join(". ") })
+        );
+    }
+    for (const t of ["fit", "vote", "found", "run"]) this.store.run(`UPDATE OR REPLACE ${t} SET notice = ? WHERE notice = ?`, to, from);
+    this.store.run("DELETE FROM brief WHERE id = ?", from);
   }
 
   async alarm() {
@@ -200,12 +247,40 @@ export class Catalog extends DurableObject<Env> {
           this.jobs.restatAt = this.awards.n;
         }
         delay = 300;
-      } else delay = this.idle();
+      } else delay = (await this.scout().catch(() => false)) ? 2000 : this.idle();
       d.persist();
     } finally {
       this.busy = false;
     }
     return delay;
+  }
+
+  private async scout(): Promise<boolean> {
+    const day = today();
+    if (!this.budget.allows("matches") || this.live.maxId === 0) return false;
+    const rows = this.store.run<{ id: string; body: string; vec: ArrayBuffer }>("SELECT id, body, vec FROM profile WHERE seen >= ?", day - 45);
+    for (const row of rows) {
+      const profile = normalise(JSON.parse(row.body) as Profile);
+      if (!profile.watch || profile.scoutDay === day || profile.scoutId === undefined) continue;
+      const after = profile.scoutId;
+      const picks = after >= this.live.maxId ? [] : retrieve(this.live, this.vectors(row.vec), { ...buildFilter(profile.prefs), afterId: after }, NIGHTLY, 12);
+      if (picks.length) {
+        await this.desk.read(profile, picks.map((c) => c.id));
+        const fits = this.desk.fits(profile);
+        for (const c of picks) {
+          const f = fits.get(c.id);
+          if (f && fitScore(f) >= POSSIBLE) this.store.run("INSERT OR IGNORE INTO found(profile, notice, at) VALUES(?, ?, ?)", profile.id, c.id, Date.now());
+        }
+      }
+      const fresh = this.loadProfile(profile.id)?.profile ?? profile;
+      this.store.run("UPDATE profile SET body = ? WHERE id = ?", JSON.stringify({ ...fresh, scoutId: this.live.maxId, scoutDay: day }), profile.id);
+      return true;
+    }
+    return false;
+  }
+
+  private vectors(blob: ArrayBuffer): Float32Array {
+    return new Float32Array(blob.slice(0));
   }
 
   private item(pos: number, notice: Notice): Item {
@@ -248,12 +323,10 @@ export class Catalog extends DurableObject<Env> {
     if (input.q) {
       const hits = l.search(await this.queryVector(input.q), filter, Math.max(limit, 120));
       const terms = queryTerms(input.q);
+      const score = new Map(hits.map((h) => [l.id[h.pos], h.score]));
       const items = this.items(hits);
-      items.forEach((it, i) => {
-        it.sem = Math.round(hits[i].score * 1000) / 1000;
-        it.score = Math.round((hits[i].score + termBoost(terms, it)) * 1000) / 1000;
-      });
-      items.sort((x, y) => (y.score ?? 0) - (x.score ?? 0));
+      const order = new Map(items.map((it) => [it.id, (score.get(it.id) ?? 0) + termBoost(terms, it)]));
+      items.sort((x, y) => (order.get(y.id) ?? 0) - (order.get(x.id) ?? 0));
       return { total: l.count(filter), items: items.slice(0, limit) };
     }
     const pool: number[] = [];
@@ -265,17 +338,20 @@ export class Catalog extends DurableObject<Env> {
   private loadProfile(id: string): { profile: Profile; vec: Float32Array } | null {
     if (!/^[a-z0-9]{16,32}$/.test(id)) return null;
     const row = this.store.run<{ body: string; vec: ArrayBuffer }>("SELECT body, vec FROM profile WHERE id = ?", id)[0];
-    return row ? { profile: JSON.parse(row.body) as Profile, vec: new Float32Array(row.vec.slice(0)) } : null;
+    return row ? { profile: normalise(JSON.parse(row.body) as Profile), vec: this.vectors(row.vec) } : null;
   }
 
   private async saveProfile(profile: Profile): Promise<void> {
-    const { vectors, neurons } = await embed(this.env.AI, [queryText(profileText(profile))]);
+    const texts = queryTexts(profile);
+    const { vectors, neurons } = await embed(this.env.AI, texts.map(queryText));
     this.budget.spend("profiles", neurons);
+    const all = new Float32Array(vectors.length * DIM);
+    vectors.forEach((v, i) => all.set(v, i * DIM));
     this.store.run(
       "INSERT OR REPLACE INTO profile(id, body, vec, seen) VALUES(?, ?, ?, ?)",
       profile.id,
       JSON.stringify(profile),
-      new Uint8Array(vectors[0].buffer),
+      new Uint8Array(all.buffer),
       today()
     );
   }
@@ -296,9 +372,13 @@ export class Catalog extends DurableObject<Env> {
       draft = res.draft;
       url = site.url;
     } else if (input.text && input.text.trim().length >= 30) {
-      draft = cleanDraft({ name: input.name || "My company", summary: input.text, offers: [], sectors: [] });
+      if (this.budget.allows("profiles")) {
+        const res = await draftFromText(this.env.AI, clip(input.name ?? "", 80), input.text);
+        this.budget.spend("profiles", res.neurons);
+        draft = res.draft;
+      } else draft = cleanDraft({ name: input.name || "My company", summary: input.text });
     } else return fail(400, "Give a website address or a description of at least 30 characters.");
-    const profile: Profile = { id: newId(), url, ...draft, prefs: {}, created: Date.now() };
+    const profile: Profile = { id: newId(), url, ...draft, facts: {}, hints: draft.facts, prefs: {}, created: Date.now(), watch: true, scoutId: this.live.maxId, scoutDay: today() };
     await this.saveProfile(profile);
     return { profile };
   }
@@ -310,7 +390,9 @@ export class Catalog extends DurableObject<Env> {
   async updateProfile(id: string, patch: ProfilePatch): Promise<Profile | null> {
     const row = this.loadProfile(id);
     if (!row) return null;
-    const draft = cleanDraft({ ...row.profile, ...patch });
+    const draft = cleanDraft({ ...row.profile, ...patch, facts: patch.facts ? { ...row.profile.facts, ...cleanFacts(patch.facts) } : row.profile.facts });
+    if (patch.facts) for (const [k, v] of Object.entries(patch.facts)) if (!v) delete draft.facts[k as keyof Facts];
+    if (patch.offers || patch.summary) draft.titles = patch.titles ? draft.titles : row.profile.titles;
     const prefs: Prefs = patch.prefs
       ? {
           countries: patch.prefs.countries?.filter((c) => /^[A-Z]{2}$/.test(c)).slice(0, 40),
@@ -319,8 +401,8 @@ export class Catalog extends DurableObject<Env> {
           maxValue: patch.prefs.maxValue && patch.prefs.maxValue > 0 ? patch.prefs.maxValue : undefined
         }
       : row.profile.prefs;
-    const next: Profile = { ...row.profile, ...draft, name: draft.name || row.profile.name, summary: draft.summary || row.profile.summary, prefs };
-    if (profileText(next) !== profileText(row.profile)) await this.saveProfile(next);
+    const next: Profile = { ...row.profile, ...draft, name: draft.name || row.profile.name, summary: draft.summary || row.profile.summary, prefs, watch: patch.watch ?? row.profile.watch };
+    if (revision(next) !== revision(row.profile)) await this.saveProfile(next);
     else this.store.run("UPDATE profile SET body = ? WHERE id = ?", JSON.stringify(next), id);
     return next;
   }
@@ -329,39 +411,181 @@ export class Catalog extends DurableObject<Env> {
     return new Set(this.store.run<{ notice: number }>("SELECT notice FROM saved WHERE profile = ?", id).map((r) => r.notice));
   }
 
-  async matches(id: string, input: SearchInput): Promise<{ profile: Profile; total: number; items: Item[] } | null> {
-    const row = this.loadProfile(id);
-    if (!row) return null;
-    const p = row.profile.prefs;
-    const merged: SearchInput = {
+  private decorated(id: string, list: { pos: number; fit?: Fit }[]): Item[] {
+    const saved = this.savedSet(id);
+    const fresh = new Set(this.store.run<{ notice: number }>("SELECT notice FROM found WHERE profile = ? AND at > ?", id, Date.now() - 7 * 86400000).map((r) => r.notice));
+    const bodies = this.store.notices(list.map((x) => this.live.id[x.pos]));
+    const seen = new Set<string>();
+    const out: Item[] = [];
+    for (const { pos, fit } of list) {
+      const body = bodies.get(this.live.id[pos]);
+      if (!body) continue;
+      const key = `${body.title}|${body.buyer}`.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const it = this.item(pos, body);
+      if (fit) {
+        it.fit = Math.round(fitScore(fit) * 100) / 100;
+        it.strong = fitScore(fit) >= STRONG;
+      }
+      it.saved = saved.has(it.id);
+      it.fresh = fresh.has(it.id);
+      out.push(it);
+    }
+    return out;
+  }
+
+  private merged(profile: Profile, input: SearchInput): SearchInput {
+    const p = profile.prefs;
+    return {
       ...input,
       countries: input.countries ?? p.countries,
       kind: input.kind ?? p.kind,
       minValue: input.minValue ?? p.minValue,
       maxValue: input.maxValue ?? p.maxValue
     };
-    const filter = buildFilter(merged);
-    const ranked = rank(this.live, this.awards, row.vec, this.live.search(row.vec, filter, 160), this.weights).slice(0, merged.limit ?? 20);
-    const saved = this.savedSet(id);
-    const items = this.items(ranked);
-    items.forEach((it, i) => {
-      it.score = Math.round(ranked[i].score * 1000) / 1000;
-      it.sem = Math.round(ranked[i].sem * 1000) / 1000;
-      it.reasons = ranked[i].reasons;
-      it.saved = saved.has(it.id);
+  }
+
+  private changes(id: string): Change[] {
+    return this.store
+      .run<{ notice: number; at: number; body: string }>("SELECT notice, at, body FROM change WHERE profile = ? AND at > ? ORDER BY at DESC LIMIT 10", id, Date.now() - 21 * 86400000)
+      .map((r) => ({ notice: r.notice, at: r.at, ...(JSON.parse(r.body) as { title: string; what: string }) }));
+  }
+
+  async matches(id: string, input: SearchInput): Promise<Matches | null> {
+    const row = this.loadProfile(id);
+    if (!row) return null;
+    const { profile, vec } = row;
+    const filter = buildFilter(this.merged(profile, input));
+    const fits = this.desk.fits(profile);
+    const rejected = this.desk.rejected(id);
+    const shortlist = retrieve(this.live, vec, filter, SHORTLIST);
+    const todo = shortlist.filter((c) => !fits.has(c.id) && !rejected.has(c.id)).map((c) => c.id);
+    if (todo.length) this.ctx.waitUntil(this.desk.read(profile, todo).catch(() => {}));
+    const list: { pos: number; fit: Fit }[] = [];
+    for (const [notice, fit] of fits) {
+      const pos = this.live.byId.get(notice);
+      if (pos !== undefined && !rejected.has(notice) && fitScore(fit) >= POSSIBLE && this.live.passes(pos, filter)) list.push({ pos, fit });
+    }
+    list.sort((a, b) => fitScore(b.fit) - fitScore(a.fit));
+    this.store.run("UPDATE profile SET seen = ? WHERE id = ? AND seen < ?", today(), id, today());
+    return {
+      profile,
+      total: this.live.count(filter),
+      items: this.decorated(id, list.slice(0, input.limit ?? 50)),
+      progress: this.desk.progress(id, todo.length),
+      changes: this.changes(id)
+    };
+  }
+
+  async vote(id: string, notice: number, no: boolean): Promise<boolean> {
+    const pos = this.live.byId.get(notice);
+    if (!this.loadProfile(id) || pos === undefined) return false;
+    if (no) {
+      const body = this.store.notices([notice]).get(notice);
+      this.store.run("INSERT OR REPLACE INTO vote(profile, notice, title, at) VALUES(?, ?, ?, ?)", id, notice, clip(body?.titleEn ?? body?.title ?? "", 140), Date.now());
+    } else this.store.run("DELETE FROM vote WHERE profile = ? AND notice = ?", id, notice);
+    return true;
+  }
+
+  async direction(id: string): Promise<(Direction & { profile: Profile; from: number }) | null> {
+    const row = this.loadProfile(id);
+    if (!row) return null;
+    const fits = [...this.desk.fits(row.profile)].filter(([, f]) => fitScore(f) >= POSSIBLE).sort((a, b) => fitScore(b[1]) - fitScore(a[1]));
+    const positions = fits.map(([n]) => this.live.byId.get(n)).filter((p): p is number => p !== undefined).slice(0, 14);
+    const open = new Map<string, number>();
+    const day = today();
+    for (const p of positions) if (this.live.alive(p, day)) open.set(countryCode(this.live.country[p]), (open.get(countryCode(this.live.country[p])) ?? 0) + 1);
+    const bodies = this.store.notices(positions.map((p) => this.live.id[p]));
+    const d = await direction(this.awards, positions.map((p) => ({ vec: this.live.vector(p), cpv: bodies.get(this.live.id[p])?.cpv ?? [] })), open);
+    return { ...d, profile: row.profile, from: positions.length };
+  }
+
+  private async winners(notice: number, country: string): Promise<Partner[]> {
+    const pos = this.live.byId.get(notice);
+    if (pos === undefined || !this.awards.n) return [];
+    const a = this.awards;
+    const near = a.nearest(toCode(this.live.vector(pos)), 160, NEAR_DIST).filter(({ pos: p }) => a.source[p] === 0 && a.winners[p * 3] && !a.winners[p * 3 + 1]);
+    const local = near.filter(({ pos: p }) => countryCode(a.country[p]) === country);
+    const picks: number[] = [];
+    const seen = new Set<number>();
+    for (const { pos: p } of [...local, ...near]) {
+      if (seen.has(a.winners[p * 3]) || picks.length >= 6) continue;
+      seen.add(a.winners[p * 3]);
+      picks.push(p);
+    }
+    const pub = (p: number) => `${a.pub[p]}-${a.year[p]}`;
+    const info = await fetchByNumbers(picks.map(pub));
+    return picks.flatMap((p) => {
+      const i = info.get(pub(p));
+      return i?.winners[0]
+        ? [{ name: i.winners[0], title: i.title, country: countryCode(a.country[p]), size: SIZE_NAMES[a.size[p]] || undefined, url: `https://ted.europa.eu/en/notice/-/detail/${pub(p)}` }]
+        : [];
     });
-    return { profile: row.profile, total: this.live.count(filter), items };
+  }
+
+  private loadRun(id: string, notice: number): Run | null {
+    const row = this.store.run<{ body: string }>("SELECT body FROM run WHERE profile = ? AND notice = ?", id, notice)[0];
+    if (!row) return null;
+    const run = JSON.parse(row.body) as Run;
+    if (run.state === "running" && Date.now() - run.started > RUN_LIMIT) return { ...run, state: "failed", error: "The review stopped before it finished. Start it again." };
+    return run;
+  }
+
+  async review(id: string, notice: number): Promise<Run | null> {
+    return this.loadRun(id, notice);
+  }
+
+  async startReview(id: string, notice: number, ip: string): Promise<Run | Fail> {
+    const row = this.loadProfile(id);
+    const found = await this.notice(notice);
+    if (!row || !found) return fail(404, "Notice not found.");
+    const current = this.loadRun(id, notice);
+    if (current?.state === "running") return current;
+    if (!this.limiter.allow(`r:${ip}`, 12, 3600000)) return fail(429, "Too many reviews from this address. Try again in an hour.");
+    if (!this.budget.allows("agents")) return fail(503, "The free AI allowance for reviews is used up today. It resets at midnight UTC.");
+    const run: Run = { state: "running", started: Date.now(), steps: [], risks: [], requirements: [], questions: [], partners: [], plan: [], languages: [], official: false, neurons: 0 };
+    const save = (r: Run) => this.store.run("INSERT OR REPLACE INTO run(profile, notice, at, body) VALUES(?, ?, ?, ?)", id, notice, Date.now(), JSON.stringify(r));
+    save(run);
+    const work = analyse(
+      { ai: this.env.AI, bids: found.item.bids ?? 0, winners: (country) => this.winners(notice, country), spend: (n) => this.budget.spend("agents", n), save },
+      row.profile,
+      found.item,
+      run
+    ).catch((e) => {
+      console.error(e);
+      run.state = "failed";
+      run.error = "The review could not be finished. Try again in a moment.";
+      save(run);
+    });
+    this.ctx.waitUntil(work.then(() => this.budget.save()));
+    return run;
+  }
+
+  async outline(id: string, notice: number): Promise<Run | Fail> {
+    const row = this.loadProfile(id);
+    const found = await this.notice(notice);
+    const run = this.loadRun(id, notice);
+    if (!row || !found || !run || run.state !== "done") return fail(404, "Run the review first.");
+    if (run.outline?.length) return run;
+    if (!this.budget.allows("agents")) return fail(503, "The free AI allowance for reviews is used up today. It resets at midnight UTC.");
+    const res = await outline(this.env.AI, row.profile, found.item, run);
+    this.budget.spend("agents", res.neurons);
+    this.budget.save();
+    if (!res.outline.length) return fail(502, "The outline could not be written. Try again in a moment.");
+    const next: Run = { ...run, outline: res.outline, neurons: run.neurons + res.neurons };
+    this.store.run("INSERT OR REPLACE INTO run(profile, notice, at, body) VALUES(?, ?, ?, ?)", id, notice, Date.now(), JSON.stringify(next));
+    return next;
   }
 
   async matchText(text: string, input: SearchInput): Promise<{ total: number; items: Item[] }> {
     const filter = buildFilter(input);
-    const query = await this.queryVector(text);
-    const ranked = rank(this.live, this.awards, query, this.live.search(query, filter, 160), this.weights).slice(0, input.limit ?? 20);
-    const items = this.items(ranked);
-    items.forEach((it, i) => {
-      it.score = Math.round(ranked[i].score * 1000) / 1000;
-      it.reasons = ranked[i].reasons;
-    });
+    const vector = await this.queryVector(text);
+    const picks = retrieve(this.live, vector, filter, 24, 24);
+    const scores = await this.desk.quick({ summary: text, offers: [], not: [] }, picks.map((c) => c.id));
+    const kept = picks.filter((c) => (scores.get(c.id) ?? 0) >= 1.5).sort((a, b) => (scores.get(b.id) ?? 0) - (scores.get(a.id) ?? 0)).slice(0, input.limit ?? 20);
+    const items = this.items(kept.map((c) => ({ pos: c.pos, score: 0 })));
+    items.forEach((it) => (it.fit = Math.round((scores.get(it.id) ?? 0) * 100) / 100));
     return { total: this.live.count(filter), items };
   }
 
@@ -564,10 +788,30 @@ export class Catalog extends DurableObject<Env> {
     return this.status();
   }
 
-  async setWeights(w: Weights): Promise<Weights> {
-    this.weights = { ...DEFAULT_WEIGHTS, ...w };
-    this.store.set("weights", this.weights);
-    return this.weights;
+  async lab(model: string, input: unknown, neurons: number): Promise<unknown> {
+    this.budget.spend("lab", neurons);
+    this.budget.save();
+    return await this.env.AI.run(model as never, input as never);
+  }
+
+  async candidates(queries: string[], perQuery: number, input: SearchInput): Promise<{ id: number; sims: number[]; item: Notice }[]> {
+    const filter = buildFilter(input);
+    const { vectors, neurons } = await embed(this.env.AI, queries.map(queryText));
+    this.budget.spend("lab", neurons);
+    const sims = new Map<number, number[]>();
+    vectors.forEach((v, q) => {
+      for (const h of this.live.search(v, filter, perQuery)) {
+        const row = sims.get(h.pos) ?? queries.map(() => 0);
+        row[q] = Math.round(h.score * 1000) / 1000;
+        sims.set(h.pos, row);
+      }
+    });
+    const bodies = this.store.notices([...sims.keys()].map((p) => this.live.id[p]));
+    return [...sims].flatMap(([pos, row]) => {
+      const id = this.live.id[pos];
+      const item = bodies.get(id);
+      return item ? [{ id, sims: row, item }] : [];
+    });
   }
 
   async segment(kind: number, seg: number): Promise<Uint8Array | null> {

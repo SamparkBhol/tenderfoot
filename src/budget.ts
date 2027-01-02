@@ -1,8 +1,8 @@
 import { today } from "./lib/util";
 import type { Store } from "./store";
 
-export const LIMITS = { rows: 60000, neurons: 8500, ingest: 7000, translate: 2500, briefs: 2000, profiles: 600 };
-export type Spend = "ingest" | "translate" | "briefs" | "profiles" | "queries";
+export const LIMITS = { rows: 60000, neurons: 9200, ingest: 1500, translate: 900, briefs: 600, profiles: 1500, matches: 4200, agents: 2200 };
+export type Spend = "ingest" | "translate" | "briefs" | "profiles" | "queries" | "matches" | "agents" | "lab";
 
 interface Usage {
   day: number;

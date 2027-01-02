@@ -48,6 +48,7 @@ export interface Deps {
   budget: Budget;
   rates: Rates;
   persist: () => void;
+  moved: (from: number, to: number, before: Notice | undefined, after: Notice) => void;
 }
 
 interface Prepared {
@@ -129,8 +130,10 @@ function commit(d: Deps, p: Prepared): number {
   p.notices.forEach((n, i) => {
     const uid = hash53(n.key);
     const old = d.live.byUid.get(uid);
-    if (old !== undefined) {
-      d.store.dropNotice(d.live.id[old]);
+    const oldId = old === undefined ? undefined : d.live.id[old];
+    const before = oldId === undefined ? undefined : d.store.notices([oldId]).get(oldId);
+    if (old !== undefined && oldId !== undefined) {
+      d.store.dropNotice(oldId);
       d.live.kill(old);
     }
     const vec = toInt8(p.vectors[i]);
@@ -152,7 +155,8 @@ function commit(d: Deps, p: Prepared): number {
       nSim: Math.min(255, stats.count),
       vec
     });
-    d.store.putNotice(id, n);
+    d.store.putNotice(id, before?.titleEn && before.title === n.title ? { ...n, titleEn: before.titleEn } : n);
+    if (oldId !== undefined) d.moved(oldId, id, before, n);
   });
   if (p.notices.length) flushLive(d);
   return p.notices.length;

@@ -63,7 +63,12 @@ export interface AwardInfo {
 export async function fetchByNumbers(pubs: string[]): Promise<Map<string, AwardInfo>> {
   const out = new Map<string, AwardInfo>();
   if (!pubs.length) return out;
-  const page = await search(`publication-number IN (${pubs.join(" ")})`, ["publication-number", "title-proc", "title-lot", "notice-title", "buyer-name", "winner-name"], 1);
+  const ask = () =>
+    search(`publication-number IN (${pubs.join(" ")})`, ["publication-number", "title-proc", "title-lot", "notice-title", "buyer-name", "winner-name"], 1);
+  const page = await ask().catch(async () => {
+    await new Promise((r) => setTimeout(r, 1500));
+    return ask();
+  });
   for (const raw of page.notices) {
     const pub = String(raw["publication-number"] ?? "");
     const eng = (raw["notice-title"] as Record<string, string> | undefined)?.eng ?? "";
