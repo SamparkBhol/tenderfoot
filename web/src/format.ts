@@ -1,15 +1,19 @@
-import type { Item, Reason } from "./types";
+import type { Item } from "./types";
 
 const regions = new Intl.DisplayNames(["en"], { type: "region" });
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-
-export const EU = "AT,BE,BG,HR,CY,CZ,DK,EE,FI,FR,DE,GR,HU,IE,IT,LV,LT,LU,MT,NL,PL,PT,RO,SK,SI,ES,SE,IS,LI,NO,CH";
 
 export const SOURCES: Record<string, string> = {
   ted: "Tenders Electronic Daily, EU",
   fts: "Find a Tender, UK",
   cf: "Contracts Finder, UK",
+  sco: "Public Contracts Scotland",
   grants: "Grants.gov, US",
+  wb: "World Bank projects",
+  ca: "CanadaBuys, Canada",
+  za: "eTenders, South Africa",
+  co: "SECOP II, Colombia",
+  fr: "BOAMP, France",
   eu: "EU Funding and Tenders Portal"
 };
 
@@ -72,14 +76,6 @@ export const GRADES: Record<Grade, string> = {
   crowded: "Crowded",
   unknown: "Not enough history"
 };
-
-export function reasonText(r: Reason, kind: Item["kind"]): string {
-  if (r.code === "won") return `${r.n} past contracts close to your work were in this category`;
-  if (r.code === "bids") return `Usually ${r.n} ${r.n === 1 ? "bidder" : "bidders"}`;
-  if (r.code === "sme") return `Small firms won ${r.n}% of similar ones`;
-  if (r.code === "flag") return kind === "grant" ? "Small businesses can apply" : "Marked suitable for small firms";
-  return "";
-}
 
 export function place(item: Pick<Item, "city" | "country">): string {
   return [item.city, country(item.country)].filter(Boolean).join(", ");

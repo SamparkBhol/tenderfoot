@@ -1,11 +1,8 @@
-export interface Reason {
-  code: "match" | "won" | "bids" | "sme" | "flag" | "value";
-  n?: number;
-}
+export type SourceId = "ted" | "fts" | "cf" | "grants" | "eu" | "wb" | "ca" | "za" | "co" | "fr" | "sco";
 
 export interface Item {
   id: number;
-  source: "ted" | "fts" | "cf" | "grants" | "eu";
+  source: SourceId;
   kind: "tender" | "grant";
   title: string;
   titleEn?: string;
@@ -24,26 +21,68 @@ export interface Item {
   procedure?: string;
   nature?: string;
   sme?: boolean;
+  access?: string;
   url: string;
   docs?: string;
-  score?: number;
-  sem?: number;
+  fit?: number;
+  strong?: boolean;
+  fresh?: boolean;
   bids?: number;
   smeRate?: number;
   similar: number;
-  reasons?: Reason[];
   saved?: boolean;
   open: boolean;
 }
+
+export interface Offer {
+  what: string;
+  kind: string;
+}
+
+export type FactKey = "country" | "staff" | "revenue" | "founded" | "certificates" | "references" | "languages" | "insurance" | "other";
+export type Facts = Partial<Record<FactKey, string>>;
 
 export interface Profile {
   id: string;
   url?: string;
   name: string;
   summary: string;
-  offers: string[];
+  offers: Offer[];
   sectors: string[];
+  titles: string[];
+  not: string[];
+  facts: Facts;
+  hints: Facts;
+  watch: boolean;
   created: number;
+}
+
+export interface Progress {
+  done: number;
+  of: number;
+  running: boolean;
+  paused: boolean;
+}
+
+export interface Change {
+  notice: number;
+  at: number;
+  title: string;
+  what: string;
+}
+
+export interface Matches {
+  profile: Profile;
+  total: number;
+  items: Item[];
+  progress: Progress;
+  changes: Change[];
+}
+
+export interface Listing {
+  total: number;
+  items: Item[];
+  profile?: Profile;
 }
 
 export interface Brief {
@@ -66,6 +105,56 @@ export interface AwardItem {
   url: string;
 }
 
+export interface Requirement {
+  topic: string;
+  need: string;
+  quote: string;
+  hard: boolean;
+  form: boolean;
+  status: "met" | "not_met" | "unknown";
+  why: string;
+}
+
+export interface Run {
+  state: "running" | "done" | "failed";
+  started: number;
+  steps: { at: number; text: string }[];
+  call?: "bid" | "answer" | "partner" | "read";
+  headline?: string;
+  reason?: string;
+  risks: string[];
+  requirements: Requirement[];
+  questions: { fact: FactKey; ask: string }[];
+  partners: { name: string; title: string; country: string; url: string; size?: string }[];
+  plan: { date: string; what: string }[];
+  languages: string[];
+  questionsBy?: string;
+  submitUrl?: string;
+  docsUrl?: string;
+  months?: number;
+  official: boolean;
+  outline?: { heading: string; points: string[] }[];
+  error?: string;
+}
+
+export interface Named {
+  name: string;
+  country: string;
+  count: number;
+  url: string;
+}
+
+export interface Direction {
+  profile: Profile;
+  from: number;
+  basis: number;
+  value?: number;
+  bids?: number;
+  markets: { country: string; awards: number; value?: number; bids?: number; smallShare?: number; open: number }[];
+  buyers: Named[];
+  winners: Named[];
+}
+
 export interface JobState {
   ok: string | null;
   error: string | null;
@@ -73,16 +162,10 @@ export interface JobState {
 
 export interface Status {
   open: number;
-  titled: number;
   awards: number;
+  countries: number;
   bySource: Record<string, number>;
-  byKind: Record<string, number>;
+  byRegion: Record<string, number>;
   jobs: Record<string, JobState | null | boolean | number>;
   usage: { neurons: Record<string, number>; limits: { neurons: number } };
-}
-
-export interface Listing {
-  total: number;
-  items: Item[];
-  profile?: Profile;
 }

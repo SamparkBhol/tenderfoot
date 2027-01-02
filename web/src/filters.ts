@@ -1,7 +1,19 @@
-import { EU } from "./format";
+export const REGIONS = [
+  ["all", "Everywhere"],
+  ["eu", "EU and neighbours"],
+  ["uk", "United Kingdom"],
+  ["us", "United States"],
+  ["americas", "All of the Americas"],
+  ["asia", "Asia"],
+  ["pacific", "Oceania"],
+  ["africa", "Africa"],
+  ["mideast", "Middle East"]
+] as const;
+
+export type Region = (typeof REGIONS)[number][0];
 
 export interface Filters {
-  region: "all" | "eu" | "uk" | "us";
+  region: Region;
   kind: "all" | "tender" | "grant";
   size: "any" | "small" | "mid" | "large";
   within: "any" | "14" | "30" | "90";
@@ -15,7 +27,7 @@ export function readFilters(search: string): Filters {
   const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T =>
     allowed.includes(q.get(key) as T) ? (q.get(key) as T) : fallback;
   return {
-    region: pick("region", ["all", "eu", "uk", "us"] as const, "all"),
+    region: pick("region", REGIONS.map((r) => r[0]), "all"),
     kind: pick("kind", ["all", "tender", "grant"] as const, "all"),
     size: pick("size", ["any", "small", "mid", "large"] as const, "any"),
     within: pick("within", ["any", "14", "30", "90"] as const, "any"),
@@ -35,9 +47,7 @@ export function writeFilters(f: Filters, extra: Record<string, string> = {}): st
 
 export function apiQuery(f: Filters, extra: Record<string, string> = {}): string {
   const q = new URLSearchParams(extra);
-  if (f.region === "eu") q.set("country", EU);
-  if (f.region === "uk") q.set("country", "GB");
-  if (f.region === "us") q.set("country", "US");
+  if (f.region !== "all") q.set("region", f.region);
   if (f.kind !== "all") q.set("kind", f.kind);
   if (f.size === "small") q.set("max", "100000");
   if (f.size === "mid") {

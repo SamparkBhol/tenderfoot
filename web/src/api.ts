@@ -1,4 +1,4 @@
-import type { AwardItem, Brief, Item, Listing, Profile, Status } from "./types";
+import type { AwardItem, Brief, Direction, Item, Listing, Matches, Profile, Run, Status } from "./types";
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -40,7 +40,12 @@ export const api = {
     call<{ profile: Profile }>("/api/profiles", json("POST", input)),
   profile: (id: string) => call<Profile>(`/api/profiles/${id}`),
   updateProfile: (id: string, patch: Partial<Profile>) => call<Profile>(`/api/profiles/${id}`, json("PATCH", patch)),
-  matches: (id: string, query: string) => call<Listing>(`/api/profiles/${id}/matches?${query}`),
+  matches: (id: string, query: string) => call<Matches>(`/api/profiles/${id}/matches?${query}`),
+  direction: (id: string) => call<Direction>(`/api/profiles/${id}/direction`),
+  hide: (id: string, notice: number, on: boolean) => call<{ hidden: boolean }>(`/api/profiles/${id}/no/${notice}`, { method: on ? "PUT" : "DELETE" }),
+  review: (id: string, notice: number) => call<{ run: Run | null }>(`/api/profiles/${id}/reviews/${notice}`),
+  startReview: (id: string, notice: number) => call<Run>(`/api/profiles/${id}/reviews/${notice}`, { method: "POST" }),
+  outline: (id: string, notice: number) => call<Run>(`/api/profiles/${id}/reviews/${notice}/outline`, { method: "POST" }),
   saved: (id: string) => call<Listing>(`/api/profiles/${id}/saved`),
   save: (id: string, notice: number, on: boolean) =>
     call<{ saved: boolean }>(`/api/profiles/${id}/saved/${notice}`, { method: on ? "PUT" : "DELETE" }),

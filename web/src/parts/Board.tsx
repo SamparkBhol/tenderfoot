@@ -1,26 +1,28 @@
 import { Link } from "wouter";
-import { countdown, euros, grade, heading, place, reasonText } from "../format";
+import { countdown, euros, grade, heading, place } from "../format";
 import type { Item } from "../types";
 import { Blaze } from "./Blaze";
 
 interface Props {
   item: Item;
   onSave?: (item: Item) => void;
+  onHide?: (item: Item) => void;
 }
 
-export function Board({ item, onSave }: Props) {
+export function Board({ item, onSave, onHide }: Props) {
   const time = countdown(item.deadline);
   const facts = [
     item.value ? `About ${euros(item.value)}` : "",
-    ...(item.reasons ?? []).map((r) => reasonText(r, item.kind)),
-    !item.reasons && item.bids ? `Usually ${item.bids} bidders` : "",
-    !item.reasons && item.sme ? (item.kind === "grant" ? "Small businesses can apply" : "Marked suitable for small firms") : ""
+    item.bids ? `Usually ${item.bids} ${item.bids === 1 ? "bidder" : "bidders"}` : "",
+    item.smeRate !== undefined && item.similar >= 10 ? `Small firms won ${item.smeRate}% of similar ones` : "",
+    item.access ?? ""
   ].filter(Boolean);
   return (
     <li className="board">
       <Blaze grade={grade(item)} />
       <div className="board-text">
         <h3>
+          {item.fresh ? <span className="new">New</span> : null}
           <Link href={`/notice/${item.id}`}>{heading(item)}</Link>
         </h3>
         <p className="where">
@@ -42,19 +44,26 @@ export function Board({ item, onSave }: Props) {
         <span>{time.unit}</span>
       </div>
       {onSave ? (
-        <button type="button" className={`keep${item.saved ? " kept" : ""}`} aria-pressed={!!item.saved} onClick={() => onSave(item)}>
-          {item.saved ? "Saved" : "Save"}
-        </button>
+        <div className="board-do">
+          <button type="button" className={`keep${item.saved ? " kept" : ""}`} aria-pressed={!!item.saved} onClick={() => onSave(item)}>
+            {item.saved ? "Saved" : "Save"}
+          </button>
+          {onHide ? (
+            <button type="button" className="plain small" onClick={() => onHide(item)}>
+              Not for us
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </li>
   );
 }
 
-export function BoardList({ items, onSave }: { items: Item[]; onSave?: (item: Item) => void }) {
+export function BoardList({ items, onSave, onHide }: { items: Item[]; onSave?: (item: Item) => void; onHide?: (item: Item) => void }) {
   return (
     <ol className="boards">
       {items.map((item) => (
-        <Board key={item.id} item={item} onSave={onSave} />
+        <Board key={item.id} item={item} onSave={onSave} onHide={onHide} />
       ))}
     </ol>
   );

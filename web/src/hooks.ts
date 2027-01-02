@@ -36,9 +36,9 @@ export function useTitle(title: string) {
   }, [title]);
 }
 
-export function useEnglishTitles<T extends { items: Item[] }>(page: Loaded<T>) {
+export function useEnglishTitles<T extends { items: Item[] }>(page: Loaded<T>, ready = true) {
   const wanted = (page.data?.items ?? []).filter((i) => !i.titleEn && i.lang !== "eng").map((i) => i.id);
-  const key = wanted.join(",");
+  const key = ready ? wanted.join(",") : "";
   useEffect(() => {
     if (!key) return;
     let live = true;

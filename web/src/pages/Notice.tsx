@@ -3,6 +3,7 @@ import { api } from "../api";
 import { SOURCES, countdown, day, euros, grade, heading, original, place } from "../format";
 import { useLoad, useTitle } from "../hooks";
 import { Awards } from "../parts/Awards";
+import { Review } from "../parts/Review";
 import { Blaze } from "../parts/Blaze";
 import { Problem, Waiting } from "../parts/Shell";
 import { remembered } from "../session";
@@ -100,6 +101,7 @@ export function Notice({ id }: { id: number }) {
     [item.kind === "grant" ? "Funder" : "Buyer", item.buyer],
     ["Place", place(item)],
     ["Type", [item.kind === "grant" ? "Grant" : "Tender", item.nature, item.procedure].filter(Boolean).join(", ")],
+    ["Who can bid", item.access ?? ""],
     ["Category", item.label ?? ""],
     ["Published", day(item.published)],
     ["Source", SOURCES[item.source] ?? item.source]
@@ -127,6 +129,10 @@ export function Notice({ id }: { id: number }) {
       </header>
       <div className="split">
         <div>
+          <section>
+            <h2>Can we bid?</h2>
+            <Review notice={item.id} open={item.open} />
+          </section>
           <section>
             <h2>In plain English</h2>
             <Plain id={item.id} cached={page.data?.brief ?? null} />

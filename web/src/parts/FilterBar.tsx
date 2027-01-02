@@ -1,4 +1,4 @@
-import type { Filters } from "../filters";
+import { REGIONS, type Filters } from "../filters";
 
 interface Props {
   value: Filters;
@@ -23,7 +23,7 @@ function Choice<K extends keyof Filters>({ label, field, options, value, onChang
 export function FilterBar({ value, onChange }: Props) {
   return (
     <form className="filters" onSubmit={(e) => e.preventDefault()}>
-      <Choice label="Where" field="region" value={value} onChange={onChange} options={[["all", "Everywhere"], ["eu", "EU and neighbours"], ["uk", "United Kingdom"], ["us", "United States"]]} />
+      <Choice label="Where" field="region" value={value} onChange={onChange} options={REGIONS.map(([id, text]) => [id, text])} />
       <Choice label="Type" field="kind" value={value} onChange={onChange} options={[["all", "Tenders and grants"], ["tender", "Tenders"], ["grant", "Grants"]]} />
       <Choice label="Size" field="size" value={value} onChange={onChange} options={[["any", "Any value"], ["small", "Under €100k"], ["mid", "€100k to €1m"], ["large", "Over €1m"]]} />
       <Choice label="Closing" field="within" value={value} onChange={onChange} options={[["any", "Any time"], ["14", "Within 2 weeks"], ["30", "Within a month"], ["90", "Within 3 months"]]} />

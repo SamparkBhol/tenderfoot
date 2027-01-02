@@ -1,4 +1,5 @@
 import { Route, Switch } from "wouter";
+import { Direction } from "./pages/Direction";
 import { Home } from "./pages/Home";
 import { Matches } from "./pages/Matches";
 import { Method } from "./pages/Method";
@@ -12,6 +13,7 @@ export function App() {
     <Shell>
       <Switch>
         <Route path="/" component={Home} />
+        <Route path="/p/:id/direction">{(p) => <Direction id={p.id} />}</Route>
         <Route path="/p/:id/saved">{(p) => <Saved id={p.id} />}</Route>
         <Route path="/p/:id">{(p) => <Matches id={p.id} />}</Route>
         <Route path="/notice/:id">{(p) => <Notice id={Number(p.id)} />}</Route>

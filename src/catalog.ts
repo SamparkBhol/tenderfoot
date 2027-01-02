@@ -12,7 +12,7 @@ import {
 import { fetchFtsAward } from "./ingest/ocds";
 import { OPEN_FEEDS } from "./ingest/open";
 import { fetchByNumbers, type AwardInfo } from "./ingest/ted";
-import { countryCode } from "./lib/geo";
+import { REGIONS, countryCode } from "./lib/geo";
 import { clip, dayOf, isoOf, today } from "./lib/util";
 import { Limiter } from "./limiter";
 import { translateTitles, writeBrief, type Brief } from "./match/brief";
@@ -741,10 +741,13 @@ export class Catalog extends DurableObject<Env> {
     let titled = 0;
     const bySource: Record<string, number> = {};
     const byKind: Record<string, number> = {};
+    const perCountry = new Map<string, number>();
     for (let p = 0; p < l.n; p++) {
       if (!l.alive(p, day)) continue;
       open++;
       if (l.flags[p] & FLAG_TITLED) titled++;
+      const code = countryCode(l.country[p]);
+      perCountry.set(code, (perCountry.get(code) ?? 0) + 1);
       bySource[SOURCES[l.source[p]]] = (bySource[SOURCES[l.source[p]]] ?? 0) + 1;
       byKind[KINDS[l.kind[p]]] = (byKind[KINDS[l.kind[p]]] ?? 0) + 1;
     }
@@ -771,7 +774,8 @@ export class Catalog extends DurableObject<Env> {
       awards: this.awards.n,
       bySource,
       byKind,
-      countries: new Set([...Array(l.n).keys()].filter((p) => l.alive(p, day) && l.country[p]).map((p) => l.country[p])).size,
+      byRegion: Object.fromEntries(Object.entries(REGIONS).map(([r, list]) => [r, list.reduce((n, c) => n + (perCountry.get(c) ?? 0), 0)])),
+      countries: [...perCountry.keys()].filter((c) => c !== "ZZ").length,
       jobs: {
         live: job(this.jobs.live),
         awards: job(this.jobs.awards),

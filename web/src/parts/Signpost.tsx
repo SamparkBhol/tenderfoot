@@ -4,11 +4,13 @@ import type { Status } from "../types";
 const count = (n: number | undefined) => (n ? n.toLocaleString("en") : "…");
 
 export function Signpost({ status }: { status: Status | null }) {
-  const s = status?.bySource ?? {};
+  const r = status?.byRegion ?? {};
   const boards = [
-    { to: "/search?region=eu", name: "EU tenders", n: s.ted },
-    { to: "/search?region=uk", name: "UK tenders", n: status ? (s.fts ?? 0) + (s.cf ?? 0) : undefined },
-    { to: "/search?region=us&kind=grant", name: "US grants", n: s.grants }
+    { to: "/search?region=eu", name: "Europe", n: r.eu },
+    { to: "/search?region=uk", name: "United Kingdom", n: r.uk },
+    { to: "/search?region=americas", name: "Americas", n: r.americas },
+    { to: "/search?region=africa", name: "Africa", n: r.africa },
+    { to: "/search?region=asia", name: "Asia", n: r.asia }
   ];
   return (
     <div className="signpost" aria-label="Open notices right now">
@@ -24,7 +26,7 @@ export function Signpost({ status }: { status: Status | null }) {
           </li>
         ))}
       </ul>
-      <p className="studied">{status?.awards ? `${status.awards.toLocaleString("en")} past awards studied` : " "}</p>
+      <p className="studied">{status?.awards ? `${status.awards.toLocaleString("en")} past awards on file` : " "}</p>
     </div>
   );
 }

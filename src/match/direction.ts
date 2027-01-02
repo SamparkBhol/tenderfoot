@@ -53,9 +53,11 @@ export interface Anchor {
 export function similarAwards(awards: AwardIndex, anchors: Anchor[]): number[] {
   const hits = new Map<number, number>();
   for (const a of anchors) {
-    const groups = new Set(a.cpv.map((c) => family(Number(c))).filter((g) => g > 0));
+    const exact = new Set(a.cpv.map((c) => Number(c.slice(0, 3))).filter((g) => g > 0));
+    const related = new Set(a.cpv.map((c) => family(Number(c))).filter((g) => g > 0));
     for (const h of awards.nearest(toCode(a.vec), PER_NOTICE, MAX_DIST)) {
-      if (groups.size ? !groups.has(family(awards.cpv[h.pos])) : h.dist > STRICT) continue;
+      const same = exact.has(Math.floor(awards.cpv[h.pos] / 100000));
+      if (!same && (h.dist > STRICT || (related.size > 0 && !related.has(family(awards.cpv[h.pos]))))) continue;
       hits.set(h.pos, Math.min(h.dist, hits.get(h.pos) ?? 999));
     }
   }

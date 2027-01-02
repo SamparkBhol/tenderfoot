@@ -40,7 +40,7 @@ export function Home() {
         <div className="hero-copy">
           <h1>Find the public contracts and grants your company can win</h1>
           <p className="lede">
-            Paste your website. Tenderfoot reads what you do and ranks the open tenders and grants that fit, across the EU, the UK and the US. It is free and needs no account.
+            Paste your website. Tenderfoot reads the open tenders and grants {status.data ? `from ${status.data.countries} countries` : "from around the world"}, judges each close one against what you sell, and shows only those worth your time. It is free and needs no account.
           </p>
           <form className="start" onSubmit={submit}>
             {byText ? (
@@ -55,7 +55,7 @@ export function Home() {
               </label>
             )}
             <button type="submit" className="go" disabled={busy}>
-              {busy ? (byText ? "Finding your matches" : "Reading your website") : "Show my matches"}
+              {busy ? (byText ? "Reading your description" : "Reading your website") : "Show my matches"}
             </button>
           </form>
           {error ? (
@@ -81,12 +81,12 @@ export function Home() {
             <p>Paste your website or write a few sentences. Nothing else is needed.</p>
           </li>
           <li>
-            <h3>See what fits</h3>
-            <p>Every open notice is compared with your work and ranked. Each one shows the deadline, the budget and how crowded the bidding usually is.</p>
+            <h3>See only what fits</h3>
+            <p>The closest notices are read one by one and the wrong ones are thrown out. If nothing fits, it says so.</p>
           </li>
           <li>
-            <h3>Keep the good ones</h3>
-            <p>Save notices and put their deadlines in your own calendar.</p>
+            <h3>Check if you can bid</h3>
+            <p>A review goes through the official notice, quotes what the buyer asks for, tells you what is missing and plans the days to the deadline.</p>
           </li>
         </ol>
       </section>
