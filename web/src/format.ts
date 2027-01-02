@@ -14,6 +14,12 @@ export const SOURCES: Record<string, string> = {
   za: "eTenders, South Africa",
   co: "SECOP II, Colombia",
   fr: "BOAMP, France",
+  au: "AusTender, Australia",
+  vic: "Tenders VIC, Australia",
+  act: "Tenders ACT, Australia",
+  sg: "GeBIZ, Singapore",
+  tw: "Government e-Procurement, Taiwan",
+  aiib: "Asian Infrastructure Investment Bank",
   eu: "EU Funding and Tenders Portal"
 };
 
@@ -39,7 +45,8 @@ export function daysLeft(deadline: string | undefined): number | null {
   return Math.floor((t - Date.now()) / 86400000) + 1;
 }
 
-export function countdown(deadline: string | undefined): { figure: string; unit: string } {
+export function countdown(deadline: string | undefined, until?: string): { figure: string; unit: string } {
+  if (!deadline && until) return { figure: "Open", unit: "see notice for the date" };
   const d = daysLeft(deadline);
   if (d === null) return { figure: "Open", unit: "no closing date" };
   if (d < 0) return { figure: "Closed", unit: day(deadline) };
@@ -90,3 +97,9 @@ export function calm(title: string): string {
 }
 
 export const heading = (item: Pick<Item, "title" | "titleEn">): string => calm(item.titleEn ?? item.title);
+
+export function resetTime(): string {
+  const next = new Date();
+  next.setUTCHours(24, 0, 0, 0);
+  return new Intl.DateTimeFormat("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).format(next);
+}

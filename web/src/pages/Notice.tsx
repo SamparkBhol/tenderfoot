@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "../api";
+import { Link, useLocation } from "wouter";
+import { ApiError, api } from "../api";
 import { SOURCES, countdown, day, euros, grade, heading, original, place } from "../format";
 import { useLoad, useTitle } from "../hooks";
 import { Awards } from "../parts/Awards";
@@ -77,6 +78,39 @@ function Keep({ notice }: { notice: number }) {
   );
 }
 
+function StartBid({ notice, open }: { notice: number; open: boolean }) {
+  const mine = remembered();
+  const [, go] = useLocation();
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState("");
+  if (!mine)
+    return (
+      <Link className="go" href="/">
+        Start this bid
+      </Link>
+    );
+  return (
+    <>
+      <button
+        type="button"
+        className="go"
+        disabled={busy || !open}
+        onClick={() => {
+          setBusy(true);
+          setWhy("");
+          api
+            .openBid(mine.id, notice)
+            .then((b) => go(`/bid/${b.id}`))
+            .catch((e) => (setWhy(e instanceof ApiError ? e.message : "The bid could not be opened. Try again in a moment."), setBusy(false)));
+        }}
+      >
+        {busy ? "Opening the bid" : open ? "Start this bid" : "This notice has closed"}
+      </button>
+      {why ? <span role="alert">{why}</span> : null}
+    </>
+  );
+}
+
 export function Notice({ id }: { id: number }) {
   const page = useLoad(() => api.notice(id), [id]);
   const item = page.data?.item;
@@ -94,9 +128,9 @@ export function Notice({ id }: { id: number }) {
   useTitle(item ? heading(item) : "Notice");
   if (page.loading && !page.data) return <section className="page"><Waiting what="Opening the notice" /></section>;
   if (!item) return <section className="page"><h1>Notice not found</h1><Problem message={page.error ?? "It may have closed and been removed."} /></section>;
-  const time = countdown(item.deadline);
+  const time = countdown(item.deadline, item.until);
   const facts: [string, string][] = [
-    ["Closes", item.deadline ? `${day(item.deadline)}${item.open ? `, ${time.figure} ${time.unit}`.replace("Today last day", "today") : ", closed"}` : "No closing date given"],
+    ["Closes", item.deadline ? `${day(item.deadline)}${item.open ? `, ${time.figure} ${time.unit}`.replace("Today last day", "today") : ", closed"}` : item.until ? "The date is in the official notice" : "No closing date given"],
     ["Value", item.value ? [`About ${euros(item.value)}`, original(item)].filter(Boolean).join(", ") : "Not stated"],
     [item.kind === "grant" ? "Funder" : "Buyer", item.buyer],
     ["Place", place(item)],
@@ -116,11 +150,12 @@ export function Notice({ id }: { id: number }) {
           <span>{history(item)}</span>
         </p>
         <p className="actions">
-          <a className="go" href={item.url} target="_blank" rel="noreferrer">
+          <StartBid notice={item.id} open={item.open} />
+          <a href={item.url} target="_blank" rel="noreferrer">
             Read the official notice
           </a>
           {item.docs ? (
-            <a className="plain" href={item.docs} target="_blank" rel="noreferrer">
+            <a href={item.docs} target="_blank" rel="noreferrer">
               Tender documents
             </a>
           ) : null}

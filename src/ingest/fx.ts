@@ -2,7 +2,7 @@ export type Rates = Record<string, number>;
 
 export const FALLBACK: Rates = {
   EUR: 1, USD: 1.08, GBP: 0.85, PLN: 4.3, CZK: 25, SEK: 11.3, DKK: 7.46, NOK: 11.6, HUF: 395, RON: 4.97,
-  BGN: 1.96, CHF: 0.95, ISK: 150, TRY: 38, JPY: 165, CAD: 1.48, AUD: 1.65
+  BGN: 1.96, CHF: 0.95, ISK: 150, TRY: 38, JPY: 165, CAD: 1.48, AUD: 1.65, TWD: 35, COP: 4500, ZAR: 20, SGD: 1.45
 };
 
 export async function fetchRates(): Promise<Rates> {

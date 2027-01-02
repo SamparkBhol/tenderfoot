@@ -1,8 +1,10 @@
 import { today } from "./lib/util";
 import type { Store } from "./store";
 
-export const LIMITS = { rows: 60000, neurons: 9200, ingest: 1500, translate: 900, briefs: 600, profiles: 1500, matches: 4200, agents: 2200 };
-export type Spend = "ingest" | "translate" | "briefs" | "profiles" | "queries" | "matches" | "agents" | "lab";
+export const LIMITS = { rows: 60000, neurons: 9200, ingest: 1500, translate: 900, briefs: 600, profiles: 1200, matches: 3600, agents: 1500, bids: 2800, lab: 1200 };
+export type Spend = "ingest" | "translate" | "briefs" | "profiles" | "queries" | "matches" | "agents" | "bids" | "lab";
+
+const ALWAYS = new Set<Spend>(["ingest", "queries"]);
 
 interface Usage {
   day: number;
@@ -37,7 +39,7 @@ export class Budget {
 
   allows(kind: Spend): boolean {
     this.roll();
-    if (this.total() >= LIMITS.neurons) return false;
+    if (this.total() >= (ALWAYS.has(kind) ? LIMITS.neurons + 650 : LIMITS.neurons)) return false;
     const cap = (LIMITS as Record<string, number>)[kind];
     return cap === undefined || (this.usage.neurons[kind] ?? 0) < cap;
   }

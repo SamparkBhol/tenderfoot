@@ -24,6 +24,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Main">
           {mine ? <Link href={`/p/${mine.id}`}>My matches</Link> : null}
+          {mine ? <Link href={`/p/${mine.id}/bids`}>My bids</Link> : <Link href="/example">Example bid</Link>}
           {mine ? <Link href={`/p/${mine.id}/direction`}>Direction</Link> : null}
           {mine ? <Link href={`/p/${mine.id}/saved`}>Saved</Link> : null}
           <Link href="/search">Search</Link>
@@ -33,7 +34,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <main id="main">{children}</main>
       <footer className="foot">
         <p>
-          Notices come from official public sources in Europe, the Americas, Africa and World Bank projects worldwide. Always read the official notice before you bid.
+          Notices come from official public sources in Europe, the Americas, Asia, Australia, Africa and from development banks. Always read the official documents before you bid.
         </p>
         <p>
           <Link href="/how">Sources and method</Link>

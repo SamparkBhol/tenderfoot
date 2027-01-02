@@ -2,9 +2,12 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "wouter";
 import { ApiError, api } from "../api";
 import { useLoad, useTitle } from "../hooks";
-import { Blaze } from "../parts/Blaze";
+import { EXAMPLE } from "../example";
 import { Contours, Signpost } from "../parts/Signpost";
+import { Trace } from "../parts/Trace";
 import { remember, remembered } from "../session";
+
+const shown = EXAMPLE.needs[2];
 
 export function Home() {
   useTitle("");
@@ -38,9 +41,9 @@ export function Home() {
       <section className="hero">
         <Contours />
         <div className="hero-copy">
-          <h1>Find the public contracts and grants your company can win</h1>
+          <h1>Win public contracts without a bid team</h1>
           <p className="lede">
-            Paste your website. Tenderfoot reads the open tenders and grants {status.data ? `from ${status.data.countries} countries` : "from around the world"}, judges each close one against what you sell, and shows only those worth your time. It is free and needs no account.
+            Paste your website. Tenderfoot finds the tenders that suit you {status.data ? `in ${status.data.countries} countries` : "around the world"}, tells you which ones you can win, then works through the documents with you until the bid is ready to send. Free, with no account.
           </p>
           <form className="start" onSubmit={submit}>
             {byText ? (
@@ -73,45 +76,39 @@ export function Home() {
         <Signpost status={status.data} />
       </section>
 
-      <section className="steps">
-        <h2>How it works</h2>
-        <ol>
-          <li>
-            <h3>Tell it what you do</h3>
-            <p>Paste your website or write a few sentences. Nothing else is needed.</p>
-          </li>
-          <li>
-            <h3>See only what fits</h3>
-            <p>The closest notices are read one by one and the wrong ones are thrown out. If nothing fits, it says so.</p>
-          </li>
-          <li>
-            <h3>Check if you can bid</h3>
-            <p>A review goes through the official notice, quotes what the buyer asks for, tells you what is missing and plans the days to the deadline.</p>
-          </li>
-        </ol>
+      <section className="showcase">
+        <div>
+          <h2>Every claim points to its proof</h2>
+          <p>
+            Answers are written only from what your company can show. Press a number to see where a sentence comes from. Anything without proof is marked before the buyer sees it.
+          </p>
+          <p>
+            <Link href="/example">Walk through the whole example bid</Link>
+          </p>
+        </div>
+        <figure>
+          <p className="asked">{shown.need}</p>
+          <Trace answer={EXAMPLE.answers[3]} />
+          <figcaption>A made up company answering a made up council.</figcaption>
+        </figure>
       </section>
 
-      <section className="legend">
-        <h2>What the trail markers mean</h2>
-        <p>Each notice carries a marker. It is worked out from contracts like it that were awarded in the past year.</p>
-        <ul>
+      <section className="steps">
+        <h2>From the first look to the finished bid</h2>
+        <ol>
           <li>
-            <Blaze grade="few" label />
-            <p>Similar contracts drew one or two bids.</p>
+            <h3>Find</h3>
+            <p>The closest notices are read one by one and the wrong ones are thrown out. New ones are checked every night, and if nothing fits, it says so.</p>
           </li>
           <li>
-            <Blaze grade="typical" label />
-            <p>Three to five bids is normal.</p>
+            <h3>Decide</h3>
+            <p>See how many firms usually bid, who won before and what is missing on your side, with a plain answer on whether it is worth your time.</p>
           </li>
           <li>
-            <Blaze grade="crowded" label />
-            <p>Six or more bidders usually turn up.</p>
+            <h3>Write</h3>
+            <p>Drop in the tender documents. Every demand is listed with its page, answers are drafted from your own proof, and you leave with a Word file.</p>
           </li>
-          <li>
-            <Blaze grade="unknown" label />
-            <p>Too few similar awards to say, which is common for grants.</p>
-          </li>
-        </ul>
+        </ol>
       </section>
     </>
   );

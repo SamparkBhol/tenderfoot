@@ -147,7 +147,7 @@ function commit(d: Deps, p: Prepared): number {
     d.live.append({
       id,
       uid,
-      deadline: dayOf(n.deadline),
+      deadline: dayOf(n.deadline ?? n.until),
       published: dayOf(n.published),
       value: n.value ?? 0,
       cpv: n.cpv[0] ? Number(n.cpv[0]) : 0,

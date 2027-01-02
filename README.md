@@ -1,18 +1,19 @@
 # Tenderfoot
 
-Paste your company website and see the public contracts and grants you could really win. Tenderfoot reads open notices from almost a hundred countries, throws out the ones that do not fit, and checks whether you meet what the buyer asks for.
+Win public contracts without a bid team. Paste your company website and Tenderfoot finds the tenders that suit you across almost a hundred countries, tells you which ones you can win, then works through the documents with you until the bid is ready to send.
 
 Live at https://tenderfoot.sampark-bhol.workers.dev
 
 ## Why
 
-Public buyers publish on many separate sites, mostly in their own language. Keyword alerts bury a small company in notices it could never win. The hard part is not finding notices. It is knowing which three out of forty five thousand deserve your week.
+Public buyers publish on many separate sites, mostly in their own language. Keyword alerts bury a small company in notices it could never win. Then the real work starts, a stack of documents with a hundred demands hidden in it. Large firms have a bid team for that. Small ones give up.
 
 ## What it does
 
 * Reads your website and works out what a public buyer could purchase from you, and what you do not sell
 * Judges the closest notices one by one and shows only the ones that fit, even when that means an empty page
 * Reviews a notice for you. It quotes what the buyer asks for, compares it with facts you confirmed, asks for what is missing, suggests partners among past winners and plans the days to the deadline
+* Reads the full tender documents at the bid desk, lists every demand with its page, drafts answers from your own proof and hands you a Word file
 * Checks new notices for you every night and tells you when a saved notice changes
 * Shows which countries and buyers purchase your kind of work, how many bids they get and who keeps winning
 * Gives you a calendar of deadlines, a feed of new matches and an MCP endpoint at `/mcp` for AI assistants
@@ -38,7 +39,13 @@ The judge was a separate and stronger AI model that read titles and opening text
 
 The agent opens the official notice, lists the requirements and keeps only those whose quoted words really appear in the text. It then works through the list with tools. A requirement counts as met only when it rests on a fact you confirmed. Everything else becomes a question for you. The final verdict comes from plain rules, not from the model.
 
-It does not read the tender documents behind the notice, which often add more.
+## How the bid desk works
+
+Documents are opened in the browser and only their text is sent. Passages are ranked against what buyers usually ask for, a decision model drops the ones that ask for nothing, and a stronger model lists the demands in the rest. Each demand must quote words that are really on that page or it is dropped. A second pass with plain rules goes over every page and shows any sentence that says must and is not on the list yet.
+
+Answers come only from the company's website, notes and files. Every claim carries the number of its proof. Names and numbers missing from the proof are caught by rules, then a decision model compares each claim with the text it points to. On 32 claims we wrote to test it, it stopped all 17 that went beyond their proof and sent back 2 of the 15 that did not.
+
+When the free AI for the day is used, documents still get a quick reading with rules in nine languages, and the closer reading follows by itself after the reset.
 
 ## How it is built
 
@@ -48,9 +55,9 @@ Everything fits inside the free Cloudflare plan. A daily budget tracks database 
 
 ## Sources
 
-Tenders Electronic Daily, BOAMP, Find a Tender, Contracts Finder, Public Contracts Scotland, CanadaBuys, SECOP II in Colombia, eTenders in South Africa, World Bank projects and Grants.gov. UK data is used under the Open Government Licence v3.0. The official notice is always the authority.
+Tenders Electronic Daily, BOAMP, Find a Tender, Contracts Finder, Public Contracts Scotland, CanadaBuys, SECOP II in Colombia, eTenders in South Africa, World Bank and Asian Infrastructure Investment Bank projects, GeBIZ in Singapore, the e-Procurement system in Taiwan, Tenders VIC and Tenders ACT in Australia, and Grants.gov. UK data is used under the Open Government Licence v3.0. The official notice is always the authority.
 
-Not covered yet are national tenders in Asia and Oceania beyond World Bank projects, US federal contracts on SAM.gov and EU grants.
+Not covered yet are India, Japan, New Zealand and most other national portals in Asia and Oceania, US federal contracts on SAM.gov and EU grants.
 
 ## Run it
 

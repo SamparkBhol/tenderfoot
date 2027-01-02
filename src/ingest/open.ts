@@ -17,7 +17,7 @@ export interface OpenFeed {
 
 const AGENT = "Tenderfoot/1.0 (open tender reader)";
 
-async function get(url: string): Promise<Response> {
+export async function get(url: string): Promise<Response> {
   const res = await fetch(url, { headers: { "user-agent": AGENT, accept: "*/*" }, signal: AbortSignal.timeout(45000) });
   if (!res.ok) throw new Error(`feed ${res.status} ${new URL(url).hostname}`);
   return res;

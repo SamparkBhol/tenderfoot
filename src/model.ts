@@ -1,4 +1,4 @@
-export const SOURCES = ["ted", "fts", "cf", "grants", "eu", "wb", "ca", "za", "co", "fr", "sco"] as const;
+export const SOURCES = ["ted", "fts", "cf", "grants", "eu", "wb", "ca", "za", "co", "fr", "sco", "au", "vic", "act", "sg", "tw", "aiib"] as const;
 export type SourceId = (typeof SOURCES)[number];
 export const KINDS = ["tender", "grant"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -18,6 +18,7 @@ export interface Notice {
   cpv: string[];
   published: string;
   deadline?: string;
+  until?: string;
   value?: number;
   amount?: number;
   currency?: string;

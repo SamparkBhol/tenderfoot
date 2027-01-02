@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { embed, queryText } from "./ai/embed";
-import { Budget } from "./budget";
+import { Budget, LIMITS } from "./budget";
 import { AwardIndex } from "./index/awards";
 import { FLAG_TITLED, LiveIndex, type Hit } from "./index/live";
 import { DIM, toCode } from "./index/quant";
@@ -10,7 +10,10 @@ import {
   type Deps, type FeedJob, type GrantsJob, type Meta, type OpenJob, type WindowJob
 } from "./ingest/jobs";
 import { fetchFtsAward } from "./ingest/ocds";
-import { OPEN_FEEDS } from "./ingest/open";
+import { OPEN_FEEDS as WORLD_FEEDS } from "./ingest/open";
+import { PACIFIC_FEEDS } from "./ingest/pacific";
+import { BidDesk } from "./bid/desk";
+import type { Bid, BidCard, Need, Proof } from "./bid/types";
 import { fetchByNumbers, type AwardInfo } from "./ingest/ted";
 import { REGIONS, countryCode } from "./lib/geo";
 import { clip, dayOf, isoOf, today } from "./lib/util";
@@ -30,7 +33,9 @@ import { buildFilter, queryTerms, termBoost, type SearchInput } from "./query";
 import { SEG_AWARD, SEG_LIVE, Store } from "./store";
 import { restatChunk } from "./tasks";
 
+const OPEN_FEEDS = { ...WORLD_FEEDS, ...PACIFIC_FEEDS };
 const SHORTLIST = 60;
+const UNREAD = 12;
 const NIGHTLY = 24;
 const RUN_LIMIT = 180000;
 
@@ -98,6 +103,7 @@ export interface Matches {
   items: Item[];
   progress: Progress;
   changes: Change[];
+  unread: Item[];
 }
 
 const QUERY_CACHE = 300;
@@ -112,6 +118,7 @@ export class Catalog extends DurableObject<Env> {
   private rates: Rates = FALLBACK;
   private jobs!: Jobs;
   private desk!: Desk;
+  private bids!: BidDesk;
   private busy = false;
   private translating = new Set<number>();
   private queries = new Map<string, Float32Array>();
@@ -130,6 +137,7 @@ export class Catalog extends DurableObject<Env> {
       this.budget = new Budget(this.store);
       this.rates = this.store.get<Rates>("rates") ?? FALLBACK;
       this.desk = new Desk(env.AI, this.live, this.store, this.budget);
+      this.bids = new BidDesk(env.AI, this.store, this.budget);
       const saved = this.store.get<Partial<Jobs>>("jobs") ?? {};
       this.jobs = {
         ...saved,
@@ -178,6 +186,7 @@ export class Catalog extends DurableObject<Env> {
           JSON.stringify({ title: after.titleEn ?? before?.titleEn ?? after.title, what: notes.join(". ") })
         );
     }
+    this.store.run("UPDATE bid SET notice = ? WHERE notice = ?", to, from);
     for (const t of ["fit", "vote", "found", "run"]) this.store.run(`UPDATE OR REPLACE ${t} SET notice = ? WHERE notice = ?`, to, from);
     this.store.run("DELETE FROM brief WHERE id = ?", from);
   }
@@ -226,8 +235,9 @@ export class Catalog extends DurableObject<Env> {
 
   private idle(): number {
     const j = this.jobs;
-    const wake = Math.min(...[j.live, j.awards, j.fts, j.cf, j.grants, ...Object.values(j.open)].map((m: Meta) => m.rest ?? Infinity));
-    return Math.max(5000, Math.min(20 * 60000, wake - Date.now()));
+    const now = Date.now();
+    const waits = [j.live, j.awards, j.fts, j.cf, j.grants, ...Object.values(j.open)].map((m: Meta) => (m.rest ?? 0) - now).filter((ms) => ms > 0);
+    return Math.max(5000, Math.min(20 * 60000, ...waits));
   }
 
   private async tick(): Promise<number> {
@@ -255,7 +265,7 @@ export class Catalog extends DurableObject<Env> {
           this.jobs.restatAt = this.awards.n;
         }
         delay = 300;
-      } else delay = (await this.scout().catch(() => false)) ? 2000 : this.idle();
+      } else delay = (await this.bids.resume().catch(() => false)) || (await this.scout().catch(() => false)) ? 2000 : this.idle();
       d.persist();
     } finally {
       this.busy = false;
@@ -269,6 +279,15 @@ export class Catalog extends DurableObject<Env> {
     const rows = this.store.run<{ id: string; body: string; vec: ArrayBuffer }>("SELECT id, body, vec FROM profile WHERE seen >= ?", day - 45);
     for (const row of rows) {
       const profile = normalise(JSON.parse(row.body) as Profile);
+      if (profile.pending) {
+        const filter = buildFilter(profile.prefs);
+        const fits = this.desk.fits(profile);
+        const left = retrieve(this.live, this.vectors(row.vec), filter, SHORTLIST).filter((c) => !fits.has(c.id)).map((c) => c.id);
+        await this.desk.read(profile, left);
+        const now = this.loadProfile(profile.id)?.profile ?? profile;
+        this.store.run("UPDATE profile SET body = ? WHERE id = ?", JSON.stringify({ ...now, pending: undefined }), profile.id);
+        return true;
+      }
       if (!profile.watch || profile.scoutDay === day || profile.scoutId === undefined) continue;
       const after = profile.scoutId;
       const picks = after >= this.live.maxId ? [] : retrieve(this.live, this.vectors(row.vec), { ...buildFilter(profile.prefs), afterId: after }, NIGHTLY, 12);
@@ -371,7 +390,7 @@ export class Catalog extends DurableObject<Env> {
     if (input.url) {
       const target = safeUrl(input.url);
       if (!target) return fail(400, "That does not look like a website address.");
-      if (!this.budget.allows("profiles")) return fail(503, "The free AI allowance for today is used up. Describe your company in a few sentences instead.");
+      if (!this.budget.allows("profiles")) return fail(503, "Websites can be read again from {reset}. Describe your company in a few sentences instead, that works now.");
       const site = await readSite(target).catch(() => null);
       if (!site || site.text.length + site.description.length < 80)
         return fail(422, "That website could not be read. Describe your company in a few sentences instead.");
@@ -490,11 +509,15 @@ export class Catalog extends DurableObject<Env> {
     }
     list.sort((a, b) => fitScore(b.fit) - fitScore(a.fit));
     this.store.run("UPDATE profile SET seen = ? WHERE id = ? AND seen < ?", today(), id, today());
+    const progress = this.desk.progress(id, todo.length);
+    const waiting = progress.paused ? shortlist.filter((c) => !fits.has(c.id) && !rejected.has(c.id)).slice(0, UNREAD) : [];
+    if (progress.paused && profile.pending !== true) this.store.run("UPDATE profile SET body = ? WHERE id = ?", JSON.stringify({ ...profile, pending: true }), id);
     return {
       profile,
       total: this.live.count(filter),
       items: this.decorated(id, list.slice(0, input.limit ?? 50)),
-      progress: this.desk.progress(id, todo.length),
+      unread: this.decorated(id, waiting.map((c) => ({ pos: c.pos }))),
+      progress,
       changes: this.changes(id)
     };
   }
@@ -567,7 +590,7 @@ export class Catalog extends DurableObject<Env> {
     const current = this.loadRun(id, notice);
     if (current?.state === "running") return current;
     if (!this.limiter.allow(`r:${ip}`, 12, 3600000)) return fail(429, "Too many reviews from this address. Try again in an hour.");
-    if (!this.budget.allows("agents")) return fail(503, "The free AI allowance for reviews is used up today. It resets at midnight UTC.");
+    if (!this.budget.allows("agents")) return fail(503, "All of today's reviews are taken. New ones open at {reset}. You can still start the bid and work through its documents now.");
     const run: Run = { state: "running", started: Date.now(), steps: [], risks: [], requirements: [], questions: [], partners: [], plan: [], languages: [], official: false, neurons: 0 };
     const save = (r: Run) => this.store.run("INSERT OR REPLACE INTO run(profile, notice, at, body) VALUES(?, ?, ?, ?)", id, notice, Date.now(), JSON.stringify(r));
     save(run);
@@ -592,7 +615,7 @@ export class Catalog extends DurableObject<Env> {
     const run = this.loadRun(id, notice);
     if (!row || !found || !run || run.state !== "done") return fail(404, "Run the review first.");
     if (run.outline?.length) return run;
-    if (!this.budget.allows("agents")) return fail(503, "The free AI allowance for reviews is used up today. It resets at midnight UTC.");
+    if (!this.budget.allows("agents")) return fail(503, "All of today's reviews are taken. New ones open at {reset}. You can still start the bid and work through its documents now.");
     const res = await outline(this.env.AI, row.profile, found.item, run);
     this.budget.spend("agents", res.neurons);
     this.budget.save();
@@ -600,6 +623,86 @@ export class Catalog extends DurableObject<Env> {
     const next: Run = { ...run, outline: res.outline, neurons: run.neurons + res.neurons };
     this.store.run("INSERT OR REPLACE INTO run(profile, notice, at, body) VALUES(?, ?, ?, ?)", id, notice, Date.now(), JSON.stringify(next));
     return next;
+  }
+
+  async bidCards(id: string): Promise<{ profile: Profile; bids: BidCard[] } | null> {
+    const row = this.loadProfile(id);
+    return row ? { profile: row.profile, bids: this.bids.cards(id) } : null;
+  }
+
+  async openBid(id: string, notice: number, ip: string): Promise<Bid | Fail> {
+    const row = this.loadProfile(id);
+    const found = await this.notice(notice);
+    if (!row || !found) return fail(404, "Notice not found.");
+    if (!this.limiter.allow(`o:${ip}`, 30, 3600000)) return fail(429, "Too many new bids from this address. Try again in an hour.");
+    return this.bids.open(row.profile, found.item, notice);
+  }
+
+  async bid(id: string): Promise<Bid | null> {
+    return this.bids.view(id);
+  }
+
+  async bidNotice(id: string): Promise<string | null> {
+    const bid = this.bids.load(id);
+    return bid ? ((await this.notice(bid.notice))?.item.docs ?? null) : null;
+  }
+
+  async addDoc(id: string, name: string, pages: [number, string][]): Promise<Bid | Fail> {
+    const res = this.bids.addDoc(id, name, pages);
+    return typeof res === "string" ? fail(422, res) : res;
+  }
+
+  async dropDoc(id: string, name: string): Promise<Bid | null> {
+    return this.bids.dropDoc(id, name);
+  }
+
+  async readBid(id: string, ip: string): Promise<Bid | Fail> {
+    if (!this.limiter.allow(`w:${ip}`, 20, 3600000)) return fail(429, "Too many readings from this address. Try again in an hour.");
+    const res = this.bids.start(id);
+    if (typeof res === "string") return fail(422, res);
+    if (res.work) this.ctx.waitUntil(res.work);
+    return res.bid;
+  }
+
+  async addNeed(id: string, input: Partial<Need>): Promise<Bid | Fail> {
+    const res = this.bids.addNeed(id, input);
+    return typeof res === "string" ? fail(422, res) : res;
+  }
+
+  async dropNeed(id: string, need: number): Promise<Bid | null> {
+    return this.bids.dropNeed(id, need);
+  }
+
+  async writeAnswer(id: string, need: number, ip: string): Promise<Bid | Fail> {
+    const bid = this.bids.load(id);
+    const row = bid && this.loadProfile(bid.profile);
+    if (!row) return fail(404, "That bid is not here.");
+    if (!this.limiter.allow(`d:${ip}`, 120, 3600000)) return fail(429, "Too many drafts from this address. Try again in an hour.");
+    const res = await this.bids.write(row.profile, id, need);
+    return typeof res === "string" ? fail(404, res) : { ...res, later: !this.budget.allows("bids") };
+  }
+
+  async setAnswer(id: string, need: number, input: { edited?: string | null; done?: boolean }): Promise<Bid | null> {
+    return this.bids.setAnswer(id, need, input);
+  }
+
+  async removeBid(id: string): Promise<boolean> {
+    return this.bids.remove(id);
+  }
+
+  async proofs(id: string): Promise<{ proofs: Proof[] } | null> {
+    return this.loadProfile(id) ? { proofs: this.bids.proofs(id) } : null;
+  }
+
+  async addProof(id: string, name: string, text: string): Promise<{ proofs: Proof[] } | Fail> {
+    const row = this.loadProfile(id);
+    if (!row) return fail(404, "That company is not here.");
+    const res = await this.bids.addProof(row.profile, name, text);
+    return typeof res === "string" ? fail(422, res) : { proofs: res };
+  }
+
+  async dropProof(id: string, title: string): Promise<{ proofs: Proof[] } | null> {
+    return this.loadProfile(id) ? { proofs: this.bids.dropProof(id, title) } : null;
   }
 
   async matchText(text: string, input: SearchInput): Promise<{ total: number; items: Item[] }> {
@@ -674,7 +777,7 @@ export class Catalog extends DurableObject<Env> {
     if (!found) return fail(404, "Notice not found.");
     if (found.brief) return { brief: found.brief };
     if (!this.limiter.allow(`b:${ip}`, 40, 3600000)) return fail(429, "Too many summaries requested. Try again later.");
-    if (!this.budget.allows("briefs")) return fail(503, "The free AI allowance for today is used up. Summaries are back tomorrow.");
+    if (!this.budget.allows("briefs")) return fail(503, "A summary can be written from {reset}. The words of the notice are below.");
     const res = await writeBrief(this.env.AI, found.item);
     this.budget.spend("briefs", res.neurons);
     if (!res.brief) return fail(502, "The summary could not be written for this notice.");
@@ -804,6 +907,12 @@ export class Catalog extends DurableObject<Env> {
     };
   }
 
+  async restart(): Promise<void> {
+    this.budget.save();
+    await this.ctx.storage.setAlarm(Date.now() + 3000);
+    this.ctx.abort("restart");
+  }
+
   async control(cmd: string, arg?: { model?: string; titles?: string[]; extra?: Record<string, unknown> }): Promise<unknown> {
     if (cmd === "pause" || cmd === "resume") this.jobs.paused = cmd === "pause";
     else if (cmd === "rescan") this.jobs.live = { ...newWindow(dayOf("2021-01-01"), today()), added: this.jobs.live.added };
@@ -822,6 +931,7 @@ export class Catalog extends DurableObject<Env> {
   }
 
   async lab(model: string, input: unknown, neurons: number): Promise<unknown> {
+    if (!this.budget.allows("lab") && (this.budget.allows("bids") || this.budget.total() > LIMITS.neurons + 450)) return { error: "lab is closed for today" };
     this.budget.spend("lab", neurons);
     this.budget.save();
     return await this.env.AI.run(model as never, input as never);

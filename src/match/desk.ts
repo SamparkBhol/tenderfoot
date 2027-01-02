@@ -9,6 +9,8 @@ import { revision, type Profile } from "./profile";
 export const STRONG = 2;
 export const POSSIBLE = 1.6;
 const PARALLEL = 8;
+const WAVE = 20;
+const KEEP_GOING = 1.4;
 const SECOND = 12;
 const SECOND_FLOOR = 0.9;
 
@@ -92,11 +94,21 @@ export class Desk {
     try {
       const bodies = this.store.notices(ids);
       const first = new Map<number, number>();
-      await this.pass(profile, ids, bodies, QUICK, (id, score) => {
-        first.set(id, score);
-        this.put(profile, id, { a: score, b: null });
-        state.done++;
-      });
+      for (const [wave, part] of chunk(ids, WAVE).entries()) {
+        let best = 0;
+        await this.pass(profile, part, bodies, QUICK, (id, score) => {
+          first.set(id, score);
+          best = Math.max(best, score);
+          this.put(profile, id, { a: score, b: null });
+          state.done++;
+        });
+        if (!this.budget.allows("matches")) break;
+        if (wave > 0 && best < KEEP_GOING) {
+          for (const id of ids.slice((wave + 1) * WAVE)) this.put(profile, id, { a: 0, b: null });
+          state.of = state.done;
+          break;
+        }
+      }
       const again = [...first].filter(([, s]) => s >= SECOND_FLOOR).sort((x, y) => y[1] - x[1]).slice(0, SECOND).map(([id]) => id);
       state.of += again.length;
       await this.pass(profile, again, bodies, CAREFUL, (id, score) => {

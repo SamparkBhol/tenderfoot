@@ -49,6 +49,7 @@ export interface Profile extends Draft {
   hints: Facts;
   scoutId?: number;
   scoutDay?: number;
+  pending?: boolean;
 }
 
 const SYSTEM = `You read about a company and prepare it for public tender matching. Reply with JSON only, in English:
@@ -110,7 +111,8 @@ export function normalise(p: Partial<Profile>): Profile {
     watch: p.watch ?? true,
     hints: cleanFacts(p.hints),
     scoutId: p.scoutId,
-    scoutDay: p.scoutDay
+    scoutDay: p.scoutDay,
+    pending: p.pending
   };
 }
 

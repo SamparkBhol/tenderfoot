@@ -1,4 +1,4 @@
-export type SourceId = "ted" | "fts" | "cf" | "grants" | "eu" | "wb" | "ca" | "za" | "co" | "fr" | "sco";
+export type SourceId = "ted" | "fts" | "cf" | "grants" | "eu" | "wb" | "ca" | "za" | "co" | "fr" | "sco" | "au" | "vic" | "act" | "sg" | "tw" | "aiib";
 
 export interface Item {
   id: number;
@@ -15,6 +15,7 @@ export interface Item {
   cpv: string[];
   published: string;
   deadline?: string;
+  until?: string;
   value?: number;
   amount?: number;
   currency?: string;
@@ -77,6 +78,7 @@ export interface Matches {
   items: Item[];
   progress: Progress;
   changes: Change[];
+  unread: Item[];
 }
 
 export interface Listing {
@@ -168,4 +170,83 @@ export interface Status {
   byRegion: Record<string, number>;
   jobs: Record<string, JobState | null | boolean | number>;
   usage: { neurons: Record<string, number>; limits: { neurons: number } };
+}
+
+export type NeedKind = "answer" | "proof" | "form" | "rule";
+
+export interface Need {
+  id: number;
+  kind: NeedKind;
+  need: string;
+  quote: string;
+  doc: string;
+  page: number;
+  limit?: number;
+  own?: boolean;
+}
+
+export interface Sentence {
+  text: string;
+  proof: number[];
+  state: "proven" | "open" | "plain" | "missing";
+  why?: string;
+}
+
+export interface ProofText {
+  id: number;
+  title: string;
+  text: string;
+}
+
+export interface Answer {
+  sentences: Sentence[];
+  sources: ProofText[];
+  score?: number;
+  edited?: string;
+  done?: boolean;
+  at: number;
+}
+
+export interface Loose {
+  text: string;
+  kind: NeedKind;
+  doc: string;
+  page: number;
+}
+
+export interface Bid {
+  id: string;
+  profile: string;
+  notice: number;
+  title: string;
+  buyer: string;
+  country: string;
+  deadline?: string;
+  docs: { name: string; pages: number; parts: number }[];
+  state: "collecting" | "reading" | "ready" | "writing" | "failed";
+  steps: { at: number; text: string }[];
+  needs: Need[];
+  criteria: { name: string; weight?: string; quote: string; doc: string; page: number }[];
+  answers: Record<number, Answer>;
+  loose: Loose[];
+  parts: number;
+  close: number;
+  quick?: boolean;
+  later?: boolean;
+}
+
+export interface BidCard {
+  id: string;
+  notice: number;
+  title: string;
+  buyer: string;
+  deadline?: string;
+  needs: number;
+  ready: number;
+}
+
+export interface Proof {
+  title: string;
+  parts: number;
+  from: "site" | "own";
 }

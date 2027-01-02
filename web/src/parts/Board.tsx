@@ -10,7 +10,7 @@ interface Props {
 }
 
 export function Board({ item, onSave, onHide }: Props) {
-  const time = countdown(item.deadline);
+  const time = countdown(item.deadline, item.until);
   const facts = [
     item.value ? `About ${euros(item.value)}` : "",
     item.bids ? `Usually ${item.bids} ${item.bids === 1 ? "bidder" : "bidders"}` : "",

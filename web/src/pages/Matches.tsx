@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { api } from "../api";
 import { apiQuery, readFilters, writeFilters } from "../filters";
-import { day } from "../format";
+import { day, resetTime } from "../format";
 import { useEnglishTitles, useLoad, useTitle } from "../hooks";
 import { BoardList } from "../parts/Board";
 import { FactsForm } from "../parts/Facts";
@@ -63,7 +63,6 @@ function Reading({ progress }: { progress: Progress }) {
         </label>
       </div>
     );
-  if (progress.paused) return <p className="problem">The free AI allowance for today is used up, so some notices are still unread. Reading continues after midnight UTC.</p>;
   return null;
 }
 
@@ -88,13 +87,15 @@ export function Matches({ id }: { id: string }) {
   async function toggle(item: Item) {
     if (!page.data) return;
     const on = !item.saved;
-    page.set({ ...page.data, items: page.data.items.map((i) => (i.id === item.id ? { ...i, saved: on } : i)) });
+    const mark = (list: Item[]) => list.map((i) => (i.id === item.id ? { ...i, saved: on } : i));
+    page.set({ ...page.data, items: mark(page.data.items), unread: mark(page.data.unread) });
     await api.save(id, item.id, on).catch(() => page.reload());
   }
 
   async function hide(item: Item) {
     if (!page.data) return;
-    page.set({ ...page.data, items: page.data.items.filter((i) => i.id !== item.id) });
+    const drop = (list: Item[]) => list.filter((i) => i.id !== item.id);
+    page.set({ ...page.data, items: drop(page.data.items), unread: drop(page.data.unread) });
     await api.hide(id, item.id, true).catch(() => page.reload());
   }
 
@@ -172,6 +173,13 @@ export function Matches({ id }: { id: string }) {
               <h2 className="group">Worth a look</h2>
               <p className="muted">Part of the work matches, or the notice says too little to be sure.</p>
               <BoardList items={maybe} onSave={toggle} onHide={hide} />
+            </section>
+          ) : null}
+          {page.data.unread.length ? (
+            <section>
+              <h2 className="group">Close, but not checked yet</h2>
+              <p className="muted">These look nearest to your work. Tenderfoot reads each one properly at {resetTime()} and drops the ones that do not fit. Nothing for you to do.</p>
+              <BoardList items={page.data.unread} onSave={toggle} onHide={hide} />
             </section>
           ) : null}
           {!items.length && !running && !page.data.progress.paused ? (

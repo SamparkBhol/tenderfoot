@@ -17,10 +17,10 @@ const ip = (c: Ctx) => c.req.header("cf-connecting-ip") ?? "unknown";
 const isFail = (v: unknown): v is Fail => typeof v === "object" && v !== null && "error" in v && "status" in v;
 const missing = (c: Ctx) => c.json({ error: "Not found." }, 404);
 
-async function body<T>(c: Ctx): Promise<T | null> {
+async function body<T>(c: Ctx, max = 20000): Promise<T | null> {
   try {
     const text = await c.req.text();
-    return text.length > 20000 ? null : (JSON.parse(text) as T);
+    return text.length > max ? null : (JSON.parse(text) as T);
   } catch {
     return null;
   }
@@ -106,6 +106,59 @@ app.post("/api/profiles/:id/reviews/:notice/outline", async (c) =>
   reply(c, await catalog(c.env).outline(c.req.param("id"), Number(c.req.param("notice"))))
 );
 
+app.get("/api/profiles/:id/bids", async (c) => reply(c, await catalog(c.env).bidCards(c.req.param("id"))));
+
+app.post("/api/profiles/:id/bids", async (c) => {
+  const input = await body<{ notice?: number }>(c);
+  return reply(c, await catalog(c.env).openBid(c.req.param("id"), Number(input?.notice), ip(c)));
+});
+
+app.get("/api/profiles/:id/proof", async (c) => reply(c, await catalog(c.env).proofs(c.req.param("id"))));
+
+app.post("/api/profiles/:id/proof", async (c) => {
+  const input = await body<{ name?: string; text?: string }>(c, 400000);
+  if (!input || typeof input.text !== "string") return c.json({ error: "That file holds too much text. Split it and add the parts." }, 413);
+  return reply(c, await catalog(c.env).addProof(c.req.param("id"), String(input.name ?? ""), input.text));
+});
+
+app.delete("/api/profiles/:id/proof/:title", async (c) => reply(c, await catalog(c.env).dropProof(c.req.param("id"), c.req.param("title"))));
+
+app.get("/api/bids/:id", async (c) => reply(c, await catalog(c.env).bid(c.req.param("id"))));
+
+app.delete("/api/bids/:id", async (c) => ((await catalog(c.env).removeBid(c.req.param("id"))) ? c.json({ removed: true }) : missing(c)));
+
+app.post("/api/bids/:id/docs", async (c) => {
+  const input = await body<{ name?: string; pages?: unknown }>(c, 4_000_000);
+  if (!input || !Array.isArray(input.pages)) return c.json({ error: "That document is too long. Split it and add the parts." }, 413);
+  const pages = input.pages.flatMap((p): [number, string][] => (Array.isArray(p) && typeof p[1] === "string" ? [[Number(p[0]) || 1, p[1]]] : []));
+  return reply(c, await catalog(c.env).addDoc(c.req.param("id"), String(input.name ?? ""), pages.slice(0, 1200)));
+});
+
+app.delete("/api/bids/:id/docs/:name", async (c) => reply(c, await catalog(c.env).dropDoc(c.req.param("id"), c.req.param("name"))));
+
+app.get("/api/bids/:id/file", async (c) => {
+  const link = await catalog(c.env).bidNotice(c.req.param("id"));
+  const url = link ? safeUrl(link) : null;
+  if (!url) return missing(c);
+  const res = await fetch(url, { headers: { "user-agent": "TenderfootBot/1.0 (tender document reader)" }, signal: AbortSignal.timeout(25000) }).catch(() => null);
+  const type = res?.headers.get("content-type") ?? "";
+  if (!res?.ok || !/pdf|officedocument|zip|octet-stream/i.test(type) || Number(res.headers.get("content-length") ?? 0) > 20_000_000)
+    return c.json({ error: "The documents sit on the buyer's own site. Open them there, then drop the files here." }, 422);
+  return c.body(res.body as ReadableStream, 200, { "content-type": type, "x-file-name": encodeURIComponent(url.searchParams.get("downloadedFileName") ?? decodeURIComponent(url.pathname.split("/").pop() || "document.pdf")) });
+});
+
+app.post("/api/bids/:id/read", async (c) => reply(c, await catalog(c.env).readBid(c.req.param("id"), ip(c))));
+
+app.post("/api/bids/:id/needs", async (c) => reply(c, await catalog(c.env).addNeed(c.req.param("id"), (await body<object>(c)) ?? {})));
+
+app.delete("/api/bids/:id/needs/:need", async (c) => reply(c, await catalog(c.env).dropNeed(c.req.param("id"), Number(c.req.param("need")))));
+
+app.post("/api/bids/:id/answers/:need", async (c) => reply(c, await catalog(c.env).writeAnswer(c.req.param("id"), Number(c.req.param("need")), ip(c))));
+
+app.put("/api/bids/:id/answers/:need", async (c) =>
+  reply(c, await catalog(c.env).setAnswer(c.req.param("id"), Number(c.req.param("need")), (await body<{ edited?: string | null; done?: boolean }>(c, 30000)) ?? {}))
+);
+
 app.get("/api/notices/:id", async (c) => reply(c, await catalog(c.env).notice(Number(c.req.param("id")))));
 
 app.post("/api/notices/:id/brief", async (c) => reply(c, await catalog(c.env).brief(Number(c.req.param("id")), ip(c))));
@@ -156,6 +209,11 @@ app.post("/admin/site", async (c) => {
 app.post("/admin/candidates", async (c) => {
   const q = JSON.parse(await c.req.text()) as { queries: string[]; per?: number; input?: object };
   return c.json(await catalog(c.env).candidates(q.queries.slice(0, 14), q.per ?? 40, q.input ?? {}));
+});
+
+app.post("/admin/restart", async (c) => {
+  await catalog(c.env).restart().catch(() => {});
+  return c.json({ restarted: true });
 });
 
 app.post("/admin/:cmd", async (c) => c.json(await catalog(c.env).control(c.req.param("cmd"), (await body(c)) ?? undefined)));
