@@ -460,8 +460,21 @@ export class Catalog extends DurableObject<Env> {
       .map((r) => ({ notice: r.notice, at: r.at, ...(JSON.parse(r.body) as { title: string; what: string }) }));
   }
 
+  private async upgrade(profile: Profile): Promise<void> {
+    const text = [profile.summary, profile.offers.length ? `It sells ${profile.offers.map((o) => o.what).join("; ")}.` : ""].join(" ");
+    const res = await draftFromText(this.env.AI, profile.name, text).catch(() => null);
+    if (!res) return;
+    this.budget.spend("profiles", res.neurons);
+    if (!res.draft.titles.length) return;
+    await this.saveProfile({ ...profile, ...res.draft, name: profile.name, summary: profile.summary, facts: profile.facts, hints: profile.hints, scoutId: profile.scoutId ?? this.live.maxId, scoutDay: profile.scoutDay ?? today() });
+  }
+
   async matches(id: string, input: SearchInput): Promise<Matches | null> {
-    const row = this.loadProfile(id);
+    let row = this.loadProfile(id);
+    if (row && !row.profile.titles.length && this.budget.allows("profiles")) {
+      await this.upgrade(row.profile);
+      row = this.loadProfile(id);
+    }
     if (!row) return null;
     const { profile, vec } = row;
     const filter = buildFilter(this.merged(profile, input));
