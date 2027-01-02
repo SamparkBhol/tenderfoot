@@ -8,7 +8,7 @@ import { clip, dayOf, hash53, today } from "../lib/util";
 import { KINDS, SOURCES, type Notice } from "../model";
 import { SEG_AWARD, SEG_LIVE, type Store } from "../store";
 import type { Rates } from "./fx";
-import type { OpenFeed } from "./open";
+import { Later, type OpenFeed } from "./open";
 import { GRANTS_PAGE, grantNotice, searchGrants } from "./grants";
 import { FEEDS, fetchOcds, ocdsAward, ocdsNotice, type FeedId } from "./ocds";
 import { TED_PAGE, TED_WINDOW, fetchAwards, fetchLive, toAward, toNotice, type AwardDraft, type TedPage } from "./ted";
@@ -95,7 +95,7 @@ export async function attempt(job: Meta, run: () => Promise<boolean>): Promise<b
   } catch (e) {
     job.fails++;
     job.error = String(e).slice(0, 240);
-    job.rest = Date.now() + Math.min(3600000, 45000 * 2 ** Math.min(6, job.fails - 1));
+    job.rest = Date.now() + Math.max(e instanceof Later ? e.wait : 0, Math.min(3600000, 45000 * 2 ** Math.min(6, job.fails - 1)));
     return false;
   }
 }
@@ -294,6 +294,7 @@ export async function stepOpen(d: Deps, feed: OpenFeed, job: OpenJob): Promise<b
   job.seen += step.seen;
   job.cursor = step.next;
   if (!step.next) job.rest = Date.now() + feed.hours * 3600000;
+  else if (feed.gap) job.rest = Date.now() + feed.gap;
   job.ok = Date.now();
   d.persist();
   return true;

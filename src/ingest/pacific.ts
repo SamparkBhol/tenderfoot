@@ -139,7 +139,8 @@ const TW_DAYS = 14;
 const TW_OPEN = new Set(["公開招標公告", "公開招標更正公告", "經公開評選或公開徵求之限制性招標公告", "選擇性招標(建立合格廠商名單)公告"]);
 
 const taiwan: OpenFeed = {
-  hours: 12,
+  hours: 16,
+  gap: 20 * 60000,
   async step(cursor, day, rates) {
     const back = Number(cursor ?? 0);
     const date = isoOf(day - back);

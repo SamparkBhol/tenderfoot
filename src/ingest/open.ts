@@ -12,14 +12,28 @@ export interface OpenStep {
 
 export interface OpenFeed {
   hours: number;
+  gap?: number;
   step: (cursor: string | undefined, day: number, rates: Rates) => Promise<OpenStep>;
 }
 
 const AGENT = "Tenderfoot/1.0 (open tender reader)";
 
+export class Later extends Error {
+  constructor(message: string, readonly wait: number) {
+    super(message);
+  }
+}
+
+function askedWait(header: string | null): number {
+  if (!header) return 0;
+  const seconds = Number(header);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
+  return Math.max(0, Math.min(2 * 86400000, ms || 0));
+}
+
 export async function get(url: string): Promise<Response> {
   const res = await fetch(url, { headers: { "user-agent": AGENT, accept: "*/*" }, signal: AbortSignal.timeout(45000) });
-  if (!res.ok) throw new Error(`feed ${res.status} ${new URL(url).hostname}`);
+  if (!res.ok) throw new Later(`feed ${res.status} ${new URL(url).hostname}`, askedWait(res.headers.get("retry-after")));
   return res;
 }
 
